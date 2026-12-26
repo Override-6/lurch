@@ -1,0 +1,87 @@
+name: Test and publish the page
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST: "1.95.0"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [".", trainer, game]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - if: matrix.crate == 'game'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libwayland-dev libxkbcommon-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ${{ matrix.crate }}/target
+          key: test-${{ matrix.crate }}-${{ env.RUST }}-${{ hashFiles('**/Cargo.lock') }}
+      - run: cargo "+$RUST" test --release
+        working-directory: ${{ matrix.crate }}
+
+  # One runner for each way to draw: the last step of each build takes minutes and much memory.
+  build:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        draw: [webgpu, webgl2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
+      - id: bindgen
+        run: echo "version=$(grep -A1 'name = "wasm-bindgen"' game/Cargo.lock | grep -oP 'version = "\K[^"]+')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/wasm-bindgen
+            game/target/wasm-${{ matrix.draw }}
+          key: web-${{ matrix.draw }}-${{ env.RUST }}-${{ hashFiles('game/Cargo.lock') }}
+      - run: test -x ~/wasm-bindgen/bin/wasm-bindgen || cargo "+$RUST" install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked --root ~/wasm-bindgen
+      - run: WASM_BINDGEN=~/wasm-bindgen/bin/wasm-bindgen game/web/build.sh ${{ matrix.draw }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-${{ matrix.draw }}
+          path: game/target/web
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: page-*
+          path: page
+          merge-multiple: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: page
+      - id: deploy
+        uses: actions/deploy-pages@v4
