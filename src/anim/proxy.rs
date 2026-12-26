@@ -20,10 +20,9 @@ use super::bones::{Mat, STUDIO_LOOPING};
 use super::model::ModelAnims;
 use super::transition::Transitioner;
 use super::viewmodel::{Blends, Layer, NEW_MAIN_CYCLE};
-use super::{Activity, AnimSet, Sequence};
-use crate::sim::cue::GrappleAnim;
+use super::{Activity, AnimSet};
 use crate::sim::mantle::{JUMP_OFF, REST};
-use crate::sim::math::{angle_vectors, TINY, V3};
+use crate::sim::math::{angle_vectors, V3};
 
 /// The climb's sequence (`wall_climb_pose_paramteter_hands_enabled` 1 picks it over
 /// `ptpov_wall_climb`).
@@ -103,15 +102,8 @@ pub struct Proxy {
     view: ViewOffset,
     pub main: Layer,
     pub transitions: Transitioner,
-    /// Playing the grapple's sequences (`0x9d5290`), and the ones queued after the current
-    /// (the player's `+0x2a54`, `+0x2a58`).
-    grappling: bool,
-    queue: [Option<Sequence>; 2],
-    /// The entity's pose parameters, normalised: its model's at 0 until the grapple aims them.
+    /// The entity's pose parameters, normalised: its model's at 0.
     pub poses: Vec<f32>,
-    /// The grapple's aim, pitch and yaw each with its rate (the player's `+0x3118` to
-    /// `+0x3124`).
-    aim: [f32; 4],
 }
 
 impl Proxy {
@@ -187,148 +179,6 @@ impl Proxy {
             (self.main.from, self.main.rate, self.main.start) = (self.main.cycle(set, now), rate, now);
         }
         self.wall = Some(c.normal);
-    }
-
-    /// The grapple's animation (`0x9d5290`, `0x9d5650`): the start plays
-    /// `ACT_VM_GRAPPLE_START` with `ACT_VM_GRAPPLE_IDLE` queued, the stop
-    /// `ACT_VM_GRAPPLE_STOP`, and the end hides the arms.
-    pub fn grapple(&mut self, set: &ModelAnims, cue: GrappleAnim, now: f32) {
-        let pick = |a| set.select(a, &[], None);
-        match cue {
-            GrappleAnim::Start => match (pick(Activity::VM_GRAPPLE_START), pick(Activity::VM_GRAPPLE_IDLE)) {
-                (Some(start), idle) => self.grapple_play(set, start, idle, now),
-                (None, Some(idle)) => self.grapple_play(set, idle, None, now),
-                (None, None) => {}
-            },
-            GrappleAnim::Stop => {
-                if let Some(stop) = pick(Activity::VM_GRAPPLE_STOP) {
-                    self.grapple_play(set, stop, None, now);
-                }
-            }
-            GrappleAnim::End => {
-                self.aim = [0.0; 4];
-                if self.grappling {
-                    self.grappling = false;
-                    self.queue = [None; 2];
-                    self.hide();
-                }
-            }
-        }
-    }
-
-    /// `0x9d5290` on the proxy: shown, it plays `seq` from its start, through the node
-    /// graph's transition first when there is one, with `next` queued after.
-    fn grapple_play(&mut self, set: &ModelAnims, seq: Sequence, next: Option<Sequence>, now: f32) {
-        let via = self.main.seq.and_then(|cur| set.transition(cur, seq)).filter(|&t| t != seq);
-        self.show();
-        self.grappling = true;
-        match via {
-            Some(t) => {
-                self.main.restart(t, now, 1.0);
-                self.queue = [Some(seq), next];
-            }
-            None => {
-                self.main.restart(seq, now, 1.0);
-                self.queue = [next, None];
-            }
-        }
-    }
-
-    /// PostThink's turn for the grapple's animation (`0x86ef40`), once a command: when the
-    /// sequence playing has finished the next queued plays, and with none queued the
-    /// animation ends, which it says: the player's state (`Player::grapple_anim_end`) is the
-    /// caller's to end with it.
-    pub fn grapple_think(&mut self, set: &ModelAnims, now: f32) -> bool {
-        if !self.grappling {
-            return false;
-        }
-        let Some(info) = self.main.seq.and_then(|q| set.seqs.get(q.0 as usize)) else { return false };
-        let finished = info.flags & STUDIO_LOOPING == 0 && 1.0 <= self.main.from + (now - self.main.start) * info.rate * self.main.rate;
-        if !finished {
-            return false;
-        }
-        match self.queue[0] {
-            Some(q) => {
-                self.grapple_play(set, q, self.queue[1], now);
-                false
-            }
-            None => {
-                self.grapple(set, GrappleAnim::End, now);
-                true
-            }
-        }
-    }
-
-    /// Whether the grapple's arms are drawn.
-    pub fn grappling(&self) -> bool {
-        self.visible && self.grappling
-    }
-
-    /// Where the proxy is drawn outside a traversal or a climb (`0x680170`): its `camera`
-    /// attachment (in the model's space as the current pose has it) on the eye.
-    pub fn eye_place(&self, camera: &Mat, eye: V3, angles: V3) -> Mat {
-        let mut e = angle_matrix(angles);
-        for (i, row) in e.iter_mut().enumerate() {
-            row[3] = eye[i];
-        }
-        concat(&e, &invert(camera))
-    }
-
-    /// Where the proxy is drawn while the grapple aims it (view setup `0x67eff0`): turned to
-    /// the view's `angles`, moved so its `CAMERA_BASE` attachment (`base`, in the model's space
-    /// as the current pose has it) sits on the eye.
-    pub fn grapple_place(&self, base: &Mat, eye: V3, angles: V3) -> Mat {
-        let mut e = angle_matrix(angles);
-        let a = [base[0][3], base[1][3], base[2][3]];
-        for (i, row) in e.iter_mut().enumerate() {
-            let at = eye[i] + (row[0] * a[0] + row[1] * a[1] + row[2] * a[2]);
-            row[3] = eye[i] - (at - eye[i]);
-        }
-        e
-    }
-
-    /// The grapple's aim (view setup `0x67eff0`, while `0x9d55c0` holds: the grapple's
-    /// animation plays, the view holds the proxy and the grapple is out or reeling in): the
-    /// rope's first point from the `eye`, in the view's frame (`angles`), as pitch and yaw, each
-    /// eased toward by a critically damped spring of rate 5 over the frame's time, set on the
-    /// proxy's `traversalPitch` and `traversalYaw`. The grapple's sequences auto-layer
-    /// `ptpov_cloudcity_grapple_poses`, a blend grid over those two, so the arm points along
-    /// the rope.
-    pub fn grapple_aim(&mut self, set: &ModelAnims, target: V3, eye: V3, angles: V3, frametime: f32) {
-        let sk = &set.sk;
-        if self.poses.len() != sk.pose_params.len() {
-            self.poses = sk.default_poses();
-        }
-        let (pitch_at, yaw_at) = (sk.pose_param("traversalPitch"), sk.pose_param("traversalYaw"));
-        if pitch_at.is_none() && yaw_at.is_none() {
-            return;
-        }
-        let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
-        let l = ((dy * dy + dx * dx) + dz * dz).sqrt();
-        let inv = 1.0 / if l > TINY { l } else { TINY };
-        let (dx, dy, dz) = (dx * inv, dy * inv, dz * inv);
-        let m = angle_imatrix(angles);
-        let local = [0, 1, 2].map(|r| ((dy * m[r][1] + dx * m[r][0]) + dz * m[r][2]) + m[r][3]);
-        let (pitch, yaw) = vector_angles(local);
-        let wrap = |a: f32| {
-            let a = a % 360.0;
-            if a > 180.0 {
-                a + -360.0
-            } else if -180.0 > a {
-                a + 360.0
-            } else {
-                a
-            }
-        };
-        let [p, pv, y, yv] = &mut self.aim;
-        smooth(p, pv, wrap(pitch), frametime);
-        smooth(y, yv, wrap(yaw), frametime);
-        if let Some(i) = pitch_at {
-            self.poses[i] = sk.set_pose_parameter(i, self.aim[0]);
-        }
-        if let Some(i) = yaw_at {
-            self.poses[i] = sk.set_pose_parameter(i, self.aim[2]);
-        }
     }
 
     /// Whether the climb's arms are drawn: they are the player's view-offset entity.
@@ -522,83 +372,6 @@ impl Proxy {
 
 use super::bones::concat;
 
-/// The grapple aim's spring rate.
-const AIM_RATE: f32 = 5.0;
-
-/// The critically damped spring the grapple's aim eases by: `value` and its `rate` toward
-/// `target` over `dt`, by the exponential's cubic approximation.
-fn smooth(value: &mut f32, rate: &mut f32, target: f32, dt: f32) {
-    let x = dt * AIM_RATE;
-    let k = 1.0 / ((x * 0.48 * x + (x + 1.0)) + x * 0.235 * x * x);
-    let change = *value - target;
-    let t = (change * AIM_RATE + *rate) * dt;
-    *rate = (*rate - t * AIM_RATE) * k;
-    *value = (t + change) * k + target;
-}
-
-/// The game's SIMD sine and cosine of an angle in degrees (inside AngleIMatrix, `0x42d130`):
-/// reduced to quarter turns, then two polynomials.
-fn sin_cos_quarter(deg: f32) -> (f32, f32) {
-    let t = deg * f32::from_bits(0x3b36_0b61) * 4.0;
-    let q = t.round_ties_even() as i32;
-    let r = t - q as f32;
-    let r2 = r * r;
-    let sin = (((f32::from_bits(0xbb96_bda7) * r2 + f32::from_bits(0x3da3_2ebc)) * r2 + f32::from_bits(0xbf25_5dd9)) * r2 + f32::from_bits(0x3f12_1fb5)) * r + r;
-    let c = (((f32::from_bits(0x3a70_1c84) * r2 + f32::from_bits(0xbcaa_e9dd)) * r2 + f32::from_bits(0x3e81_e0f6)) * r2 + f32::from_bits(0xbe6f_4f32)) * r2;
-    let cos = 1.0 - (r2 - c);
-    let even = q & 1 == 0;
-    let s = if even { sin } else { cos };
-    let c = if even { cos } else { sin };
-    (f32::from_bits(s.to_bits() ^ (((q & 2) as u32) << 30)), f32::from_bits(c.to_bits() ^ ((((q + 1) & 2) as u32) << 30)))
-}
-
-/// AngleIMatrix (`0x42d130`): the inverse of AngleMatrix, its rows forward, left and up.
-fn angle_imatrix(a: V3) -> Mat {
-    let (sp, cp) = sin_cos_quarter(a[0]);
-    let (sy, cy) = sin_cos_quarter(a[1]);
-    let (sr, cr) = sin_cos_quarter(a[2]);
-    let (s0, c0) = sin_cos_quarter(0.0);
-    let b = [sp * cy, sp * sy, c0 * cp, c0 * s0];
-    let l = [-sy, cy, s0, s0];
-    [
-        [cy * cp, cp * sy, -(c0 * sp), c0 * s0],
-        [0, 1, 2, 3].map(|i| sr * b[i] + cr * l[i]),
-        [0, 1, 2, 3].map(|i| cr * b[i] - sr * l[i]),
-    ]
-}
-
-/// The game's atan2 in turns (`0x2fe780`): from the angle's offset off the diagonal, by a
-/// double-precision polynomial.
-fn atan2_turns(y: f32, x: f32) -> f32 {
-    let sign = (x.to_bits() ^ y.to_bits()) & 0x8000_0000;
-    let xs = f32::from_bits(x.to_bits() ^ sign);
-    let t = ((y - xs) / (xs + y)) as f64;
-    let t2 = t * t;
-    let a = f64::from_bits(0xbf83_3c30_7e0c_a391) * t2 + f64::from_bits(0x3f90_1b3c_9f3f_1548);
-    let c = f64::from_bits(0xbf47_ee4b_bed2_80c6) * t2 + f64::from_bits(0x3f6f_285b_6a88_47a0);
-    let e = f64::from_bits(0xbf96_d496_d3af_2bee) * t2 + f64::from_bits(0x3fa0_4573_85af_af03);
-    let t4 = t2 * t2;
-    let c = (c * t4 + a) * (t4 * t4);
-    let g = f64::from_bits(0xbfab_2948_a000_0000) * t2 + f64::from_bits(0x3fc4_5f30_6dc9_c883);
-    let p = (c + (e * t4 + g)) * t;
-    let r = f32::from_bits(((p as f32) - 0.125).to_bits() ^ sign);
-    r + f32::from_bits(0.25f32.to_bits() ^ (y.to_bits() & 0x8000_0000))
-}
-
-/// VectorAngles (`0x42c5d0`): pitch and yaw in degrees, each in [0, 360).
-fn vector_angles(v: V3) -> (f32, f32) {
-    if v[1] == 0.0 && v[0] == 0.0 {
-        return (if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0);
-    }
-    let deg = |t: f32| {
-        let d = ((t * f32::from_bits(0x40c9_0fdb)) * 180.0) / f32::from_bits(0x4049_0fdb);
-        if d < 0.0 { d + 360.0 } else { d }
-    };
-    let yaw = deg(atan2_turns(v[1], v[0]));
-    let xy = (v[0] * v[0] + v[1] * v[1]).sqrt();
-    (deg(atan2_turns(-v[2], xy)), yaw)
-}
-
 fn rotation(m: &Mat) -> Mat {
     [[m[0][0], m[0][1], m[0][2], 0.0], [m[1][0], m[1][1], m[1][2], 0.0], [m[2][0], m[2][1], m[2][2], 0.0]]
 }
@@ -729,71 +502,6 @@ mod tests {
             seq(Activity::VM_MANTLE_LEVEL, 1.067, &[(0.0, "mantle_lowmantle")]),
             seq(Activity::VM_MANTLE_JUMPOFF, 0.2, &[]),
         ])
-    }
-
-    /// Pathfinder's arms: fire (nodes 0 to 1), its transition (1 to 2), the looping idle (2),
-    /// the lower's transition (2 to 3) and the lower (3 to 0).
-    fn grapple_arms() -> ModelAnims {
-        let node = |mut s: SeqInfo, entry, exit| {
-            (s.entry_node, s.exit_node) = (entry, exit);
-            s
-        };
-        let trans = |d: f32| SeqInfo { activity: None, rate: 1.0 / d, duration: d, ..SeqInfo::default() };
-        let mut idle = seq(Activity::VM_GRAPPLE_IDLE, 1.9, &[]);
-        idle.flags |= STUDIO_LOOPING;
-        ModelAnims::from_seqs(vec![
-            node(seq(Activity::VM_GRAPPLE_START, 0.267, &[]), 0, 1),
-            node(trans(0.167), 1, 2),
-            node(idle, 2, 2),
-            node(trans(0.167), 2, 3),
-            node(seq(Activity::VM_GRAPPLE_STOP, 0.4, &[]), 3, 0),
-        ])
-    }
-
-    /// A rope up and to the left of the view draws the aim's pitch up (negative) and its yaw
-    /// left (positive) a little each frame, and the animation's end lets go of it.
-    #[test]
-    fn the_grapple_aims_the_arm_up_the_rope() {
-        use crate::assets::model::PoseParam;
-        let mut set = grapple_arms();
-        let pp = |name: &str, lo, hi| PoseParam { name: name.into(), flags: 0, start: lo, end: hi, looping: 0.0 };
-        set.sk.pose_params = vec![pp("traversalYaw", -90.0, 90.0), pp("traversalPitch", -45.0, 45.0)];
-        let mut p = Proxy::default();
-        let (yaw, pitch) = (0, 1);
-        let mut last = [0.5, 0.5];
-        for _ in 0..50 {
-            p.grapple_aim(&set, [100.0, 100.0, 100.0], [0.0; 3], [0.0; 3], 0.004);
-            assert!(p.poses[yaw] > last[0] && p.poses[pitch] < last[1], "{:?}", p.poses);
-            last = [p.poses[yaw], p.poses[pitch]];
-        }
-        let (aim_yaw, aim_pitch) = (p.aim[2], p.aim[0]);
-        assert!((0.0..45.0).contains(&aim_yaw) && (-35.3..0.0).contains(&aim_pitch), "{aim_yaw} {aim_pitch}");
-        p.grapple(&set, GrappleAnim::End, 1.0);
-        assert_eq!(p.aim, [0.0; 4]);
-    }
-
-    #[test]
-    fn the_grapple_fires_idles_through_its_transitions_and_lowers() {
-        let set = grapple_arms();
-        let mut p = Proxy::default();
-        let mut now = 0.0;
-        let mut played = Vec::new();
-        let run = |p: &mut Proxy, until: f32, now: &mut f32, played: &mut Vec<u32>| {
-            while *now < until {
-                p.grapple_think(&set, *now);
-                if played.last() != p.main.seq.map(|q| q.0).as_ref() {
-                    played.extend(p.main.seq.map(|q| q.0));
-                }
-                *now += 0.01;
-            }
-        };
-        p.grapple(&set, GrappleAnim::Start, now);
-        assert!(p.grappling());
-        run(&mut p, 1.0, &mut now, &mut played);
-        p.grapple(&set, GrappleAnim::Stop, now);
-        run(&mut p, 2.0, &mut now, &mut played);
-        assert_eq!(played, [0, 1, 2, 3, 4], "fire, its transition, idle, the lower's transition, lower");
-        assert!(!p.grappling() && !p.visible, "the lower ends it");
     }
 
     #[test]

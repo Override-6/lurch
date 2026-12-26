@@ -1,4 +1,4 @@
-//! The game's ConVars the settings menu shows (`docs/ui.md`, "The pause and settings menus"),
+//! The game's ConVars the settings menu shows (`docs/ui-menus.md`, "The pause and settings menus"),
 //! kept as the engine keeps them and saved in its two files, `settings.cfg` and `profile.cfg`,
 //! next to `lurch.cfg`. On the first run, with neither file there, they are read from the
 //! game's own files (`Saved Games/Respawn/Apex`) and written as lurch's; the game's files are
@@ -32,7 +32,7 @@ type Row = (&'static str, &'static str, u32, Option<f32>, Option<f32>);
 const MAX_FILE: usize = 0x3fff;
 
 /// The image's values (`tools/convars.py`), but for
-/// the nine R5Reloaded registers itself (`docs/ui.md`), from its mods' `mod.vdf` and from
+/// the nine R5Reloaded registers itself (`docs/ui-menus.md`), from its mods' `mod.vdf` and from
 /// `gamesdk.dll`.
 const TABLE: [Row; 85] = [
     ("cc_text_size", "0", 0x1000000, None, None),
@@ -369,6 +369,7 @@ impl ConVars {
         if ours("--sens") {
             cfg.sens = float("mouse_sensitivity");
         }
+        cfg.zoom_sens = self.get("mouse_zoomed_sensitivity_scalar_0").map_or(1.0, |c| c.float);
         if ours("--fov-scale") {
             cfg.fov_scale = float("cl_fovScale");
         }

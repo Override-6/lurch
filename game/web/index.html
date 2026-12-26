@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Movement trainer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #26323c; color: #e8ebf2; font: 16px/1.5 ui-monospace, monospace; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #lurch { display: block; outline: none; }
+  #front { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #26323c; text-align: center; padding: 20px; }
+  #front[hidden] { display: none; }
+  h1 { margin: 0; font-size: 28px; }
+  p { margin: 0; max-width: 62ch; color: #9aa3b8; }
+  button { font: inherit; color: inherit; border: 0; border-radius: 7px; padding: 11px 24px; background: #2a3247; cursor: pointer; }
+  button.main { background: #d9532c; font-size: 19px; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="lurch" tabindex="0"></canvas></div>
+<div id="front">
+  <h1>Movement trainer</h1>
+  <p id="said">Loading...</p>
+  <button class="main" id="full" disabled>Play in fullscreen</button>
+  <button id="here" disabled>Play in this window</button>
+  <p id="keys"></p>
+</div>
+<script type="module" src="start.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# A slide jump with forward swapped for left before the jump.
+
+step Sprint forward
+  hold forward
+  due now
+  within 9
+
+step Crouch: slide
+  hold forward crouch
+  due speed 294
+  within 0.25
+
+step Swap forward for left
+  hold left crouch
+  due after 0.12
+  within 0.1
+
+step Jump
+  hold left crouch
+  tap jump
+  due slide ready
+  within 0.12

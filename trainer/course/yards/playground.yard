@@ -1,0 +1,15 @@
+# Ledges of four heights, an alley between two walls, pillars, and a hill.
+block 384 -160 0  480 160 48
+block 864 -160 0  960 160 80
+block 1344 -160 0  1440 160 110
+block 1824 -160 0  1920 160 150
+block 384 416 0  1800 480 512
+block 384 736 0  1800 800 512
+block 384 -480 0  448 -416 96
+block 640 -640 0  704 -576 96
+block 896 -480 0  960 -416 96
+block 1152 -640 0  1216 -576 96
+block 1408 -480 0  1472 -416 96
+block 1664 -640 0  1728 -576 96
+ramp 2400 -256 0  4300 256 512
+block 4300 -256 0  4700 256 512

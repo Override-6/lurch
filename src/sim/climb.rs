@@ -146,9 +146,6 @@ impl Move<'_> {
         if 0.7 < normal[2] || normal[2] < -ceiling {
             return 0;
         }
-        if self.p.grappling && self.p.grapple_attached && self.p.grapple_count > 0 && 0.0 < self.grapple_rope_along(normal) {
-            return 0;
-        }
         if t.is_some_and(|t| t.startsolid || t.contents & NO_CLIMB_SURFACE != 0) {
             return 0;
         }
@@ -303,7 +300,7 @@ impl Move<'_> {
     /// the wall's normal finds the wall within the allowed distance, the first-person proxy
     /// plays its climb and is the view-offset entity; once it does not, they stop.
     pub(super) fn climb_arms(&mut self) {
-        if self.p.melee_active || self.p.first_person_anim == super::grapple::FP_ANIM_GRAPPLE {
+        if self.p.melee_active {
             return;
         }
         let eye = self.p.eye(self.s, self.p.abs_origin, self.p.view_angles, self.g.curtime);

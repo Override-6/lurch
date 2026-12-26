@@ -2,7 +2,7 @@
 //! is on: the frame shrunk to a quarter each way into `_rt_SmallFB0` (material
 //! `dev/downsample_backbuffer`), blurred across into `_rt_SmallFB1` and back down into
 //! `_rt_SmallFB0` (material `dev/blurfilter`). The HUD's special image source draws from it
-//! (`docs/ui.md`). Here it runs on the camera that draws the HUD, between its opaque and
+//! (`docs/ui-elements.md`). Here it runs on the camera that draws the HUD, between its opaque and
 //! transparent passes, so it holds the scene and the arms but not the HUD.
 //!
 //! Not checked against the game: whether the game's frame and `_rt_SmallFB0` are sRGB (the

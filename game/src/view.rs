@@ -1,23 +1,25 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{CameraOutputMode, RenderTarget};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::RenderTarget;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::cluster::ClusterConfig;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::renderer::RenderAdapterInfo;
+use bevy::render::settings::Backends;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use lurch::sim::math::V3;
-use lurch::testmap;
 use lurch::world::Tri;
 
 use crate::convert::{dir, pos, rot, vfov, INCH};
 use crate::data::Props;
 use crate::sim::{Pose, Sim};
-use crate::viewmodel::{gpu_image, host_lit, HostLight, ViewmodelCamera, ViewmodelMaterial};
-use crate::{advance_frame, common, Config, Frame, FrameIndex, Paused, PendingShots};
+use crate::viewmodel::gpu_image;
+use crate::{advance_frame, common, Config, Frame, FrameIndex, Paused, PendingShots, Watching};
 
 pub const SKY: Color = Color::srgb(0.55, 0.70, 0.85);
 pub const BODY_LAYER: usize = 2;
@@ -29,9 +31,6 @@ const ROPE_RADIUS: f32 = 1.5;
 pub enum Target {
     Window,
     Image { w: u32, h: u32 },
-    /// An image of only what the player holds and sees over the world (the viewmodel, the HUD
-    /// and the grapple's rope), on a transparent background: for another game's world under it.
-    Overlay { w: u32, h: u32 },
 }
 
 pub struct ViewPlugin {
@@ -50,14 +49,6 @@ pub struct MainCamera;
 #[derive(Component)]
 pub struct Body;
 
-/// Pathfinder's grapple rope, rebuilt each frame from the rope's points.
-#[derive(Component)]
-struct GrappleRope;
-
-/// The grapple's hook entity, drawn where it is.
-#[derive(Component)]
-struct GrappleHook;
-
 /// The image the main camera renders into, when it is not a window.
 #[derive(Resource, Clone)]
 pub struct ViewImage(pub Handle<Image>);
@@ -71,18 +62,50 @@ struct ViewTarget(Target);
 pub struct DisplayInfo {
     pub present: String,
     pub adapter: String,
+    /// The render backend, as WebGL2 or Vulkan.
+    pub backend: &'static str,
+    /// It draws on the processor: no graphics card does.
+    pub software: bool,
+}
+
+impl DisplayInfo {
+    /// `name` as the driver gives it; `cpu`: the driver says it is no graphics card.
+    pub fn new(name: &str, backend: Backends, cpu: bool) -> DisplayInfo {
+        use Backends as B;
+        let backend = match backend {
+            B::VULKAN => "Vulkan",
+            B::DX12 => "DirectX 12",
+            B::METAL => "Metal",
+            B::BROWSER_WEBGPU => "WebGPU",
+            B::GL if cfg!(target_arch = "wasm32") => "WebGL2",
+            B::GL => "OpenGL",
+            _ => "none",
+        };
+        // Browsers wrap the card's name: `ANGLE (Intel, Mesa Intel(R) Graphics (RPL-P), OpenGL 4.6)`.
+        let inner = name.strip_prefix("ANGLE (").and_then(|n| Some(n.split_once(", ")?.1.rsplit_once(", ")?.0));
+        let named = name.to_lowercase();
+        let software = cpu || ["swiftshader", "llvmpipe", "softpipe", "basic render"].iter().any(|s| named.contains(s));
+        DisplayInfo { present: String::new(), adapter: inner.unwrap_or(name).to_string(), backend, software }
+    }
+
+    /// For the player: what draws the game.
+    pub fn words(&self) -> String {
+        let on = if self.software { "the processor (CPU), slow" } else { "the graphics card (GPU)" };
+        let name = if self.adapter.is_empty() { String::new() } else { format!(": {}", self.adapter) };
+        format!("{} on {on}{name}", self.backend)
+    }
 }
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         common(app);
         app.insert_resource(ViewTarget(self.target))
-            .insert_resource(ClearColor(if matches!(self.target, Target::Overlay { .. }) { Color::NONE } else { SKY }))
+            .insert_resource(ClearColor(SKY))
             .insert_resource(GlobalAmbientLight::NONE)
             .init_resource::<DisplayInfo>()
+            .add_systems(PreUpdate, draw_ground.run_if(resource_exists_and_changed::<crate::sim::Ground>))
             .add_systems(Startup, (setup, spawn_props, log_display))
-            .add_systems(Update, (sync_camera.after(crate::viewmodel::Animate), sync_body, sync_rope.after(crate::viewmodel::Animate), overlay_cameras.after(sync_rope), apply_cursor).in_set(Frame::View))
-            .add_systems(Update, grapple_look.run_if(resource_added::<crate::data::Data>))
+            .add_systems(Update, (sync_camera.after(crate::viewmodel::Animate), sync_body, apply_cursor).in_set(Frame::View))
             .add_systems(Last, take_shots.before(advance_frame));
     }
 }
@@ -98,23 +121,71 @@ fn srgb(r: f32, g: f32, b: f32) -> [f32; 4] {
     Color::srgb(r, g, b).to_linear().to_f32_array()
 }
 
-/// Walls are tinted by the axis their normal faces, not its sign: the test map's winding is
-/// not consistent.
-fn tint(t: &Tri) -> [f32; 4] {
-    let (a, b, c) = (t[0], t[1], t[2]);
+/// The two axes of the plane a triangle faces most: along the ground or the wall, then up it.
+fn facing(&[a, b, c]: &Tri) -> (usize, usize) {
     let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].map(f32::abs);
     if n[2] >= n[0] && n[2] >= n[1] {
-        srgb(0.75, 0.75, 0.75)
+        (0, 1)
     } else if n[0] >= n[1] {
-        srgb(0.80, 0.64, 0.50)
+        (1, 2)
     } else {
-        srgb(0.50, 0.62, 0.80)
+        (0, 2)
     }
 }
 
-fn floor_tiles(push: &mut impl FnMut(V3, [f32; 4])) {
+fn tint(t: &Tri) -> [f32; 4] {
+    match facing(t) {
+        (0, 1) => srgb(0.75, 0.75, 0.75),
+        (1, 2) => srgb(0.80, 0.64, 0.50),
+        _ => srgb(0.50, 0.62, 0.80),
+    }
+}
+
+/// Units one repeat of the grid covers.
+const GRID: f32 = 64.0;
+
+/// What is drawn on every surface, to judge distance and speed by: a line every 16 units, a
+/// strong one every 64, squares of 32 in two shades, and a grain that shows up close.
+fn grid() -> Image {
+    const SIZE: usize = 512;
+    let unit = GRID / SIZE as f32;
+    let mut level: Vec<f32> = (0..SIZE * SIZE)
+        .map(|i| {
+            let (x, y) = (i % SIZE, i / SIZE);
+            let near = |every: f32| [x, y].map(|c| ((c as f32 + 0.5) * unit + every * 0.5).rem_euclid(every) - every * 0.5).map(f32::abs).into_iter().fold(f32::MAX, f32::min);
+            let grain = |cell: usize| {
+                let h = ((x / cell) as u32).wrapping_mul(0x9e37_79b1) ^ ((y / cell) as u32).wrapping_mul(0x85eb_ca77);
+                let h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d);
+                (h >> 24) as f32 / 255.0 - 0.5
+            };
+            let shade = if (x * 2 / SIZE + y * 2 / SIZE).is_multiple_of(2) { 1.0 } else { 0.86 };
+            let line = if near(64.0) < 0.7 { 0.45 } else if near(16.0) < 0.2 { 0.72 } else { 1.0 };
+            (shade * line * (0.94 + 0.10 * grain(4) + 0.06 * grain(16))).clamp(0.0, 1.0)
+        })
+        .collect();
+    // Each level is the mean of the one before, so the grid fades far off and does not shimmer.
+    let (mut data, mut size, mut levels) = (Vec::new(), SIZE, 0);
+    loop {
+        data.extend(level.iter().flat_map(|v| { let b = (v * 255.0) as u8; [b, b, b, 255] }));
+        levels += 1;
+        if size == 1 {
+            break;
+        }
+        let half = size / 2;
+        level = (0..half * half).map(|i| { let (x, y) = (i % half * 2, i / half * 2); (level[y * size + x] + level[y * size + x + 1] + level[(y + 1) * size + x] + level[(y + 1) * size + x + 1]) / 4.0 }).collect();
+        size = half;
+    }
+    let extent = Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new_uninit(extent, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, anisotropy_clamp: 16, ..ImageSamplerDescriptor::linear() });
+    image
+}
+
+fn floor_tiles(push: &mut impl FnMut(Tri, [f32; 4])) {
     let n = (2.0 * FLOOR / TILE) as i32;
     for i in 0..n {
         for j in 0..n {
@@ -122,9 +193,8 @@ fn floor_tiles(push: &mut impl FnMut(V3, [f32; 4])) {
             let (x1, y1) = (x0 + TILE, y0 + TILE);
             let grey = if (i + j) % 2 == 0 { 0.42 } else { 0.50 };
             let c = srgb(grey, grey, grey);
-            for v in [[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0], [x0, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]] {
-                push(v, c);
-            }
+            push([[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0]], c);
+            push([[x0, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]], c);
         }
     }
 }
@@ -150,45 +220,69 @@ fn rope_tris(a: V3, b: V3, radius: f32) -> Vec<Tri> {
     out
 }
 
-/// The test map as one flat-shaded mesh: the floor drawn as a checker (collision keeps its
-/// two triangles), everything else tinted, and the ziplines' ropes.
-pub fn map_mesh() -> Mesh {
-    let map = testmap::build();
-    let tris = map.tris;
-    let (mut positions, mut colors) = (Vec::new(), Vec::new());
-    let mut push = |v: V3, c: [f32; 4]| {
-        positions.push(pos(v).to_array());
-        colors.push(c);
+/// The side of a piece of the map drawn on its own.
+const CHUNK: f32 = 2048.0;
+/// Its positions, colours and places on the grid.
+type Piece = (Vec<Vec3>, Vec<[f32; 4]>, Vec<[f32; 2]>);
+
+/// The map as flat-shaded meshes, one for each square of it with their bounds, so the renderer
+/// skips those out of view: the floor drawn as a checker (collision keeps its two triangles),
+/// everything else tinted, and the ziplines' ropes.
+pub fn map_meshes(map: &lurch::testmap::TestMap) -> Vec<(Mesh, Aabb)> {
+    let tris = &map.tris;
+    let mut chunks: std::collections::BTreeMap<(i32, i32), Piece> = Default::default();
+    let mut push = |t: Tri, c: [f32; 4]| {
+        let cell = |i: usize| ((t[0][i] + t[1][i] + t[2][i]) / 3.0 / CHUNK).floor() as i32;
+        let (positions, colors, uvs) = chunks.entry((cell(0), cell(1))).or_default();
+        let (a, b) = facing(&t);
+        for v in t {
+            positions.push(pos(v));
+            colors.push(c);
+            uvs.push([v[a] / GRID, -v[b] / GRID]);
+        }
     };
     floor_tiles(&mut push);
     for t in &tris[2..] {
-        let c = tint(t);
-        for v in t {
-            push(*v, c);
-        }
+        push(*t, tint(t));
     }
     let rope = srgb(0.15, 0.15, 0.15);
     for z in map.ziplines.iter().filter(|z| z.rope) {
         for w in z.points.windows(2) {
             for t in rope_tris(w[0], w[1], ROPE_RADIUS) {
-                for v in t {
-                    push(v, rope);
-                }
+                push(t, rope);
             }
         }
     }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-        .with_computed_flat_normals()
+    chunks
+        .into_values()
+        .filter_map(|(positions, colors, uvs)| {
+            let bounds = Aabb::enclosing(&positions)?;
+            let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+                .with_computed_flat_normals();
+            Some((mesh, bounds))
+        })
+        .collect()
+}
+
+/// A piece of the ground.
+#[derive(Component)]
+struct GroundPiece;
+
+fn draw_ground(mut commands: Commands, old: Query<Entity, With<GroundPiece>>, ground: Res<crate::sim::Ground>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut kept: Local<Option<Handle<StandardMaterial>>>) {
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let material = kept.get_or_insert_with(|| materials.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: Some(images.add(grid())), perceptual_roughness: 1.0, cull_mode: None, double_sided: true, ..default() }));
+    for (mesh, bounds) in map_meshes(&ground.0) {
+        commands.spawn((GroundPiece, Mesh3d(meshes.add(mesh)), MeshMaterial3d(material.clone()), bounds));
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // Bevy's system parameters
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, target: Res<ViewTarget>, pose: Res<Pose>, cfg: Res<Config>) {
-    let material = StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, cull_mode: None, double_sided: true, ..default() };
-    if !matches!(target.0, Target::Overlay { .. }) {
-        commands.spawn((Mesh3d(meshes.add(map_mesh())), MeshMaterial3d(materials.add(material))));
-    }
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: cfg.shadows, ..default() },
         Transform::default().looking_to(Vec3::new(0.55, -0.65, -0.52), Vec3::Y),
@@ -199,23 +293,21 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // One light cluster: the scene has no point or spot lights to sort into more, and each
     // cluster costs the frame.
     let mut camera = commands.spawn((Camera3d::default(), MainCamera, IsDefaultUiCamera, projection, transform, sky_light(&mut images), ClusterConfig::Single));
-    if let Target::Image { w, h } | Target::Overlay { w, h } = target.0 {
+    if let Target::Image { w, h } = target.0 {
         let mut image = Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None);
         image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
         let handle = images.add(image);
         camera.insert(RenderTarget::Image(handle.clone().into()));
         commands.insert_resource(ViewImage(handle));
     }
-    let rope = StandardMaterial { base_color: Color::srgb(0.15, 0.15, 0.15), perceptual_roughness: 1.0, ..default() };
-    commands.spawn((GrappleRope, Mesh3d(meshes.add(Cuboid::default())), MeshMaterial3d(materials.add(rope)), Visibility::Hidden));
     let grey = StandardMaterial { base_color: Color::srgb(0.6, 0.6, 0.6), ..default() };
     commands.spawn((Body, Mesh3d(meshes.add(Cuboid::default())), MeshMaterial3d(materials.add(grey)), RenderLayers::layer(BODY_LAYER), NotShadowCaster, Transform::default()));
 }
 
 /// Each prop mesh with its albedo tinted by its vertex colours; the models' winding is
 /// clockwise.
-fn spawn_props(mut commands: Commands, props: Option<Res<Props>>, target: Res<ViewTarget>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
-    let Some(props) = props.filter(|_| !matches!(target.0, Target::Overlay { .. })) else { return };
+fn spawn_props(mut commands: Commands, props: Option<Res<Props>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let Some(props) = props else { return };
     for m in &props.0 {
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions.iter().map(|&p| pos(p).to_array()).collect::<Vec<_>>())
@@ -231,7 +323,7 @@ fn spawn_props(mut commands: Commands, props: Option<Res<Props>>, target: Res<Vi
     }
 }
 
-fn sync_camera(pose: Res<Pose>, mut cams: Query<(&mut Transform, &mut Projection), With<MainCamera>>) {
+pub(crate) fn sync_camera(pose: Res<Pose>, mut cams: Query<(&mut Transform, &mut Projection), With<MainCamera>>) {
     for (mut t, mut proj) in &mut cams {
         *t = Transform::from_translation(pos(pose.0.origin)).with_rotation(rot(pose.0.angles));
         if let Projection::Perspective(p) = &mut *proj {
@@ -251,171 +343,27 @@ fn sync_body(sim: Res<Sim>, mut bodies: Query<&mut Transform, With<Body>>) {
     }
 }
 
-/// The rope from the hand through its bends to the hook, while the hook is out.
-/// The rope drawn with the game's `cable/grapple` textures and the hook with its own model,
-/// once the install's files are read.
-/// Over another game's world (`HostLight`), both take that game's light, as the arms do.
-#[allow(clippy::too_many_arguments)] // Bevy's system parameters
-fn grapple_look(
-    mut commands: Commands,
-    data: Res<crate::data::Data>,
-    host: Option<Res<HostLight>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut host_materials: ResMut<Assets<ViewmodelMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    ropes: Query<Entity, With<GrappleRope>>,
-) {
-    let Some(g) = &data.0.grapple else { return };
-    let mut material = |e: &mut EntityCommands, m: StandardMaterial| match host {
-        Some(_) => drop(e.remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(host_materials.add(host_lit(m))))),
-        None => drop(e.insert(MeshMaterial3d(materials.add(m)))),
-    };
-    let albedo = g.rope.first().and_then(|t| t.as_ref()).and_then(gpu_image).map(|i| images.add(i));
-    let normal = g.rope.get(1).and_then(|t| t.as_ref()).and_then(gpu_image).map(|i| images.add(i));
-    for e in &ropes {
-        material(&mut commands.entity(e), StandardMaterial { base_color_texture: albedo.clone(), normal_map_texture: normal.clone(), flip_normal_map_y: true, perceptual_roughness: 0.6, ..default() });
-    }
-    for (m, textures) in g.hook.meshes.iter().zip(&g.hook_textures) {
-        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions.iter().map(|&p| pos(p).to_array()).collect::<Vec<_>>())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals.iter().map(|&n| dir(n).to_array()).collect::<Vec<_>>())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs.clone())
-            .with_inserted_indices(Indices::U16(m.indices.chunks(3).flat_map(|t| [t[0], t[2], t[1]]).collect()));
-        let _ = mesh.generate_tangents();
-        let base_color_texture = textures.first().and_then(|t| t.as_ref()).and_then(gpu_image).map(|i| images.add(i));
-        let mut hook = commands.spawn((GrappleHook, Mesh3d(meshes.add(mesh)), NotShadowCaster, Visibility::Hidden, Transform::default()));
-        material(&mut hook, StandardMaterial { base_color_texture, perceptual_roughness: 0.5, ..default() });
-    }
-}
-
-/// The rope as the client builds it (`lurch::rope`, `0x6c0810`), from the hook through its
-/// bends to the hand, as a tube; the hook faces away from the eye (`0x9d1b00`).
-#[allow(clippy::type_complexity)]
-fn sync_rope(
-    sim: Res<Sim>,
-    data: Option<Res<crate::data::Data>>,
-    held: Res<crate::viewmodel::GrappleHand>,
-    mut hand: Local<lurch::rope::Hand>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut ropes: Query<(&Mesh3d, &mut Visibility), (With<GrappleRope>, Without<GrappleHook>)>,
-    mut hooks: Query<(&mut Transform, &mut Visibility), With<GrappleHook>>,
-) {
-    let p = &sim.pilot.player;
-    let now = sim.view_now;
-    let n = p.grapple_count.clamp(0, 4) as usize;
-    let eye = p.eye_position(&sim.settings, sim.pilot.origin, p.view_angles, now);
-    let held = held.0.filter(|_| p.first_person_anim == lurch::sim::grapple::FP_ANIM_GRAPPLE);
-    let at = hand.at(held, eye, p.view_angles, now);
-    let shown = if p.grappling && n > 0 { Visibility::Visible } else { Visibility::Hidden };
-    for (mut t, mut vis) in &mut hooks {
-        let h = p.grapple_hook_at;
-        let d = [h[0] - eye[0], h[1] - eye[1], h[2] - eye[2]];
-        let near = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < HOOK_HIDDEN * HOOK_HIDDEN;
-        *vis = if near { Visibility::Hidden } else { shown };
-        let pitch = (-d[2]).atan2((d[0] * d[0] + d[1] * d[1]).sqrt()).to_degrees();
-        *t = Transform::from_translation(pos(h)).with_rotation(rot([pitch, d[1].atan2(d[0]).to_degrees(), 0.0]));
-    }
-    for (mesh, mut vis) in &mut ropes {
-        *vis = shown;
-        if shown == Visibility::Hidden {
-            continue;
-        }
-        let g = &sim.settings.grapple;
-        let tight = lurch::rope::tightness(p.grapple_pulling, p.grapple_retracting, p.grapple_attached, p.grapple_attach_time, GRAPPLE_PULL_DELAY, now);
-        let points = lurch::rope::points(p.grapple_hook_at, &p.grapple_points[..n], at, tight, g.weapon.max_length, now);
-        let width = data.as_ref().and_then(|d| d.0.grapple.as_ref()?.rope.first()?.as_ref().map(|t| t.width)).unwrap_or(64) as f32;
-        let _ = meshes.insert(&mesh.0, tube(&points, lurch::rope::WIDTH * 0.5, lurch::rope::SIDES, lurch::rope::ROPE_TEXELS_PER_WORLD_UNIT / width));
-    }
-}
-
-/// Over another game's world the main camera draws only the grapple's rope and hook, so while
-/// neither shows it is off and the viewmodel's camera clears the image in its place: a camera's
-/// passes fewer each frame. The viewmodel's camera blends its output as the second camera on the
-/// image does, alone too, so the image's edges stay as they were.
-#[allow(clippy::type_complexity)]
-fn overlay_cameras(target: Res<ViewTarget>, grapple: Query<&Visibility, Or<(With<GrappleRope>, With<GrappleHook>)>>, mut main: Query<&mut Camera, (With<MainCamera>, Without<ViewmodelCamera>)>, mut viewmodel: Query<&mut Camera, With<ViewmodelCamera>>) {
-    if !matches!(target.0, Target::Overlay { .. }) || viewmodel.is_empty() {
-        return;
-    }
-    let drawn = grapple.iter().any(|v| *v != Visibility::Hidden);
-    for mut c in &mut main {
-        if c.is_active != drawn {
-            c.is_active = drawn;
-        }
-    }
-    for mut c in &mut viewmodel {
-        if matches!(c.clear_color, ClearColorConfig::None) != drawn {
-            c.clear_color = if drawn { ClearColorConfig::None } else { ClearColorConfig::Custom(Color::NONE) };
-        }
-        if !matches!(c.output_mode, CameraOutputMode::Write { blend_state: Some(_), .. }) {
-            c.output_mode = CameraOutputMode::Write { blend_state: Some(BlendState::ALPHA_BLENDING), clear_color: ClearColorConfig::Default };
-        }
-    }
-}
-
-/// Ours: the hook leaves from the eye, and closer than this to it is not drawn, so it does not
-/// fill the view as it fires and comes back.
-const HOOK_HIDDEN: f32 = 48.0;
-
-/// ConVar `grapple_pullDelay_human`, which the rope tightens over once the hook holds.
-const GRAPPLE_PULL_DELAY: f32 = 0.2;
-
-/// A tube of `sides` round `points` at `radius`, its texture along the rope at `v_per_unit`.
-fn tube(points: &[V3], radius: f32, sides: usize, v_per_unit: f32) -> Mesh {
-    let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut along = 0.0;
-    let mut side = [0.0f32, 0.0, 1.0];
-    for (i, &p) in points.iter().enumerate() {
-        let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(points.len() - 1)]);
-        let t = Vec3::from_array(b) - Vec3::from_array(a);
-        let t = t.try_normalize().unwrap_or(Vec3::X);
-        if i > 0 {
-            along += (Vec3::from_array(p) - Vec3::from_array(points[i - 1])).length();
-        }
-        let mut s = Vec3::from_array(side) - t * t.dot(Vec3::from_array(side));
-        if s.length_squared() < 1e-6 {
-            s = t.any_orthonormal_vector();
-        }
-        let s = s.normalize();
-        side = s.to_array();
-        let w = t.cross(s);
-        for k in 0..=sides {
-            let a = k as f32 / sides as f32 * std::f32::consts::TAU;
-            let n = s * a.cos() + w * a.sin();
-            positions.push(pos((Vec3::from_array(p) + n * radius).to_array()).to_array());
-            normals.push(dir(n.to_array()).to_array());
-            uvs.push([k as f32 / sides as f32, along * v_per_unit]);
-        }
-    }
-    let ring = sides as u32 + 1;
-    for i in 0..points.len().saturating_sub(1) as u32 {
-        for k in 0..sides as u32 {
-            let (a, b, c, d) = (i * ring + k, i * ring + k + 1, (i + 1) * ring + k, (i + 1) * ring + k + 1);
-            indices.extend([a, c, b, b, c, d]);
-        }
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-        .with_inserted_indices(Indices::U32(indices))
-}
-
 fn log_display(windows: Query<&Window, With<PrimaryWindow>>, adapter: Option<Res<RenderAdapterInfo>>, mut info: ResMut<DisplayInfo>) {
+    *info = adapter.map_or(DisplayInfo { adapter: "none".into(), backend: "none", ..default() }, |a| {
+        // Bevy does not pass the type of `device_type` on.
+        DisplayInfo::new(&a.name, a.backend.into(), format!("{:?}", a.device_type) == "Cpu")
+    });
+    #[cfg(target_arch = "wasm32")]
+    if info.adapter.is_empty() {
+        info.adapter = crate::web::card();
+    }
     info.present = windows.iter().next().map_or("none".into(), |w| format!("{:?}", w.present_mode));
-    info.adapter = adapter.map_or("none".into(), |a| a.name.clone());
-    info!("present mode {} (requested), adapter {}", info.present, info.adapter);
+    info!("present mode {} (requested), {}", info.present, info.words());
 }
 
 /// Paused shows the cursor and frees it; playing hides and locks it (X11 falls back to
 /// confined). A focus change drops the grab, so resuming re-grabs.
-fn apply_cursor(paused: Res<Paused>, mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>) {
-    if !paused.is_changed() {
+fn apply_cursor(paused: Res<Paused>, watching: Res<Watching>, mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+    if !paused.is_changed() && !watching.is_changed() {
         return;
     }
     for mut c in &mut cursors {
-        (c.visible, c.grab_mode) = if paused.0 { (true, CursorGrabMode::None) } else { (false, CursorGrabMode::Locked) };
+        (c.visible, c.grab_mode) = if paused.0 || watching.0 { (true, CursorGrabMode::None) } else { (false, CursorGrabMode::Locked) };
     }
 }
 

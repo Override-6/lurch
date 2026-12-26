@@ -5,13 +5,16 @@
 
 pub mod anim;
 pub mod assets;
+pub mod keys;
 pub mod ltr;
 pub mod oracle;
 pub mod replay;
-pub mod rope;
+// These run the compiled code in the install's `ui.dll`.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod rui;
 pub mod sim;
 pub mod sound;
 pub mod testmap;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod vgui;
 pub mod world;

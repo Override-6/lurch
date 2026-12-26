@@ -80,16 +80,6 @@ fn an_install_yields_each_heirloom_and_its_animation() {
     }
 }
 
-/// The grapple's hook model and textures, and the rope material's, come from two paks.
-#[test]
-fn an_install_yields_the_grapple_hook_and_rope() {
-    let Some(dir) = std::env::var_os("LURCH_R5R") else { return };
-    let g = lurch::assets::grapple(std::path::Path::new(&dir)).unwrap();
-    assert!(!g.hook.meshes.is_empty());
-    assert!(g.hook_textures.iter().all(|t| t.first().is_some_and(Option::is_some)), "hook albedo");
-    assert!(g.rope.first().is_some_and(Option::is_some), "rope albedo");
-}
-
 #[test]
 fn menus_build_their_panels_from_the_install() {
     use lurch::assets::vgui::{load, Panel, Scheme};

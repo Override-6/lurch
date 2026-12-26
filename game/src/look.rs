@@ -1,4 +1,5 @@
 use lurch::sim::math::V3;
+use lurch_trainer::wrap;
 
 /// Degrees of turn per mouse count at sensitivity 1, the game's literal (docs/oracle.md).
 pub const DEG_PER_COUNT: f32 = 0.022;
@@ -33,17 +34,5 @@ impl Look {
     pub fn reset(&mut self, yaw: f32) {
         self.yaw = wrap(yaw);
         self.pitch = 0.0;
-    }
-}
-
-/// Into (-180, 180].
-pub fn wrap(yaw: f32) -> f32 {
-    let y = yaw % 360.0;
-    if y > 180.0 {
-        y - 360.0
-    } else if y <= -180.0 {
-        y + 360.0
-    } else {
-        y
     }
 }

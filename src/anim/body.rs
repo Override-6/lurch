@@ -3,7 +3,7 @@
 //! under the player's modifiers, turns the body towards where it should face, and sets the
 //! aim and movement pose parameters and the playback rate.
 //!
-//! Not modelled: melee, weapons and gestures, being downed or dead, ziplines, grapples,
+//! Not modelled: melee, weapons and gestures, being downed or dead, ziplines,
 //! skydiving, vehicles, staggering, dodging, wall running and climbing.
 
 use super::*;
@@ -73,6 +73,9 @@ pub struct Body {
     pub move_yaw: f32,
     pub move_yaw_backward: f32,
     pub crouch_fraction: f32,
+    /// Ours: modifiers the shell adds, such as the held weapon's class and `ads`, which the
+    /// model's sequences are also chosen by.
+    pub extra_modifiers: Vec<String>,
     eye_yaw: f32,
     eye_pitch: f32,
     velocity_yaw: f32,
@@ -113,6 +116,7 @@ impl Body {
             move_yaw: 0.0,
             move_yaw_backward: 0.0,
             crouch_fraction: 0.0,
+            extra_modifiers: Vec::new(),
             eye_yaw: 0.0,
             eye_pitch: 0.0,
             velocity_yaw: 0.0,
@@ -294,6 +298,7 @@ impl Body {
         if !self.settings.class_modifier.is_empty() {
             self.modifiers.push(self.settings.class_modifier.clone());
         }
+        self.modifiers.extend(self.extra_modifiers.iter().cloned());
     }
 
     fn toward(&self, a: Activity) -> Activity {

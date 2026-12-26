@@ -1,0 +1,4 @@
+# A corridor on either side, and a wall ahead: turn into one of the two gaps.
+block 64 -512 0  420 -128 160
+block 64 128 0  420 512 160
+block 900 -512 0  964 512 160

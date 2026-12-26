@@ -3,6 +3,7 @@
 //! the fists' or the heirloom's viewmodel and the legend's arms.
 //! The test map's props are read before the simulation starts, since they collide.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
@@ -37,9 +38,6 @@ pub struct Arms {
     pub reference: Option<(usize, Mat)>,
     pub camera: Option<(usize, Mat)>,
     pub camera_base: Option<(usize, Mat)>,
-    /// The `grapple_rope` attachment, where the rope leaves the hand while the grapple's
-    /// animation plays (`+0x134c`, `0x9c95ad`).
-    pub grapple_rope: Option<(usize, Mat)>,
 }
 
 pub struct GameData {
@@ -65,8 +63,8 @@ pub struct GameData {
     pub weapon_meshes: Vec<amodel::Mesh>,
     pub weapon_textures: Vec<Vec<Option<Texture>>>,
     pub weapon_constants: Vec<Option<Vec<u8>>>,
-    /// The grapple's hook model and the rope's textures, when the install has them.
-    pub grapple: Option<lurch::assets::Grapple>,
+    /// The viewmodel's meshes and textures made ready on the reading thread, until shown.
+    pub prepared: Mutex<Option<crate::viewmodel::Prepared>>,
 }
 
 #[derive(Resource, Clone)]
@@ -74,7 +72,7 @@ pub struct Data(pub Arc<GameData>);
 
 /// The game's files being read.
 #[derive(Resource)]
-pub struct Loading(Mutex<Receiver<Result<GameData, String>>>);
+pub struct Loading(Mutex<Receiver<Result<GameData, String>>>, Key);
 
 pub struct DataPlugin;
 
@@ -92,45 +90,141 @@ impl Plugin for DataPlugin {
 }
 
 /// Reads the files again whenever `Config` names another legend or heirloom, for an app that
-/// read them itself.
+/// read them itself. What was read stays in `DataCache`, and once the first read ends, the
+/// weapons the binds name are read ahead on a thread, so a switch finds them ready.
 pub fn reloading(app: &mut App) {
-    app.add_systems(PreUpdate, (reload, finish).chain());
+    app.init_resource::<DataCache>().add_systems(PreUpdate, (reload, finish, read_ahead).chain());
+}
+
+/// A legend and the heirloom or gun it holds, by name.
+type Key = (String, Option<&'static str>);
+
+fn key(legend: &str, heirloom: Option<&'static Heirloom>) -> Key {
+    (legend.to_string(), heirloom.map(|h| h.name))
+}
+
+type ReadAhead = (Key, Result<GameData, String>);
+
+/// Every loadout read so far, and the reading ahead under way.
+#[derive(Resource, Default)]
+pub struct DataCache {
+    pub ready: HashMap<Key, Arc<GameData>>,
+    ahead: Option<Mutex<Receiver<ReadAhead>>>,
+    /// The loadouts the reading ahead has yet to deliver.
+    pending: std::collections::HashSet<Key>,
+    started_ahead: bool,
+}
+
+impl DataCache {
+    /// How many loadouts are still being read ahead.
+    pub fn waiting(&self) -> usize {
+        self.pending.len()
+    }
 }
 
 fn start(install: PathBuf, legend: String, heirloom: Option<&'static Heirloom>) -> Loading {
     let (tx, rx) = channel();
+    let k = key(&legend, heirloom);
     std::thread::spawn(move || {
         let t = std::time::Instant::now();
         let r = load(&install, &legend, heirloom);
-        if r.is_ok() {
+        if let Ok(d) = &r {
+            *d.prepared.lock().unwrap() = Some(crate::viewmodel::prepare(d));
             info!("game files read in {:.1} s", t.elapsed().as_secs_f32());
         }
         let _ = tx.send(r);
     });
-    Loading(Mutex::new(rx))
+    Loading(Mutex::new(rx), k)
 }
 
-/// Another heirloom picked (`crate::dev`), or another legend: the files are read again for it
-/// once the reading under way ends.
-fn reload(mut commands: Commands, cfg: Res<Config>, loading: Option<Res<Loading>>, mut asked: Local<Option<(String, Option<&'static Heirloom>)>>) {
-    let asked = asked.get_or_insert_with(|| (cfg.legend.clone(), cfg.heirloom));
-    if loading.is_some() || (asked.0 == cfg.legend && asked.1 == cfg.heirloom) {
+/// Another heirloom picked (`crate::dev`, a weapon slot), or another legend: one read before
+/// is shown at once; otherwise the files are read again for it once the reading under way ends.
+fn reload(mut commands: Commands, cfg: Res<Config>, loading: Option<Res<Loading>>, cache: Res<DataCache>, mut asked: Local<Option<Key>>) {
+    let want = key(&cfg.legend, cfg.heirloom);
+    let asked = asked.get_or_insert_with(|| want.clone());
+    if *asked == want {
         return;
     }
-    *asked = (cfg.legend.clone(), cfg.heirloom);
+    if let Some(d) = cache.ready.get(&want) {
+        *asked = want;
+        commands.insert_resource(Data(d.clone()));
+        return;
+    }
+    if loading.is_some() || cache.pending.contains(&want) {
+        return;
+    }
+    *asked = want;
     if let Some(install) = cfg.r5r.clone() {
         commands.insert_resource(start(install, cfg.legend.clone(), cfg.heirloom));
     }
 }
 
-fn finish(mut commands: Commands, loading: Option<Res<Loading>>) {
+fn finish(mut commands: Commands, cfg: Res<Config>, loading: Option<Res<Loading>>, mut cache: ResMut<DataCache>) {
     let Some(loading) = loading else { return };
     let Ok(result) = loading.0.lock().unwrap().try_recv() else { return };
     commands.remove_resource::<Loading>();
     match result {
-        Ok(d) => commands.insert_resource(Data(Arc::new(d))),
+        Ok(d) => {
+            let d = Arc::new(d);
+            cache.ready.insert(loading.1.clone(), d.clone());
+            if loading.1 == key(&cfg.legend, cfg.heirloom) {
+                commands.insert_resource(Data(d));
+            }
+        }
         Err(e) => error!("reading the game's files: {e}"),
     }
+}
+
+/// Once the first loadout is read: reads the others the binds can switch to, each on its own thread.
+fn read_ahead(cfg: Res<Config>, loading: Option<Res<Loading>>, mut cache: ResMut<DataCache>) {
+    let cache = &mut *cache;
+    if let Some(rx) = &cache.ahead {
+        while let Ok((k, r)) = rx.lock().unwrap().try_recv() {
+            match r {
+                Ok(d) => {
+                    info!("read ahead: {}", k.1.unwrap_or("fists"));
+                    cache.pending.remove(&k);
+                    cache.ready.insert(k, Arc::new(d));
+                }
+                Err(e) => {
+                    warn!("reading ahead {}: {e}", k.1.unwrap_or("fists"));
+                    cache.pending.remove(&k);
+                }
+            }
+        }
+    }
+    if cache.started_ahead || loading.is_some() || cache.ready.is_empty() {
+        return;
+    }
+    cache.started_ahead = true;
+    let Some(install) = cfg.r5r.clone() else { return };
+    let mut wanted: Vec<Option<&'static Heirloom>> = cfg
+        .binds
+        .0
+        .iter()
+        .filter_map(|(_, a)| match a {
+            crate::binds::Action::Slot(name) => lurch::assets::HEIRLOOMS.iter().find(|h| h.name == *name),
+            _ => None,
+        })
+        .map(Some)
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    wanted.retain(|h| seen.insert(h.map(|h| h.name)));
+    let legend = cfg.legend.clone();
+    let todo: Vec<_> = wanted.into_iter().filter(|h| !cache.ready.contains_key(&key(&legend, *h))).collect();
+    let (tx, rx) = channel();
+    for h in todo {
+        cache.pending.insert(key(&legend, h));
+        let (tx, install, legend) = (tx.clone(), install.clone(), legend.clone());
+        std::thread::spawn(move || {
+            let r = load(&install, &legend, h);
+            if let Ok(d) = &r {
+                *d.prepared.lock().unwrap() = Some(crate::viewmodel::prepare(d));
+            }
+            let _ = tx.send((key(&legend, h), r));
+        });
+    }
+    cache.ahead = Some(Mutex::new(rx));
 }
 
 pub fn load(install: &Path, legend: &str, heirloom: Option<&Heirloom>) -> Result<GameData, String> {
@@ -153,8 +247,6 @@ pub fn load(install: &Path, legend: &str, heirloom: Option<&Heirloom>) -> Result
     let attachments = l.arms.studio.attachments();
     let attachment = |name: &str| attachments.iter().find(|a| a.name.eq_ignore_ascii_case(name)).map(|a| (a.bone as usize, a.local));
     let (reference, camera, camera_base) = (attachment("ref"), attachment("camera"), attachment("camera_base"));
-    let grapple_rope = attachment("grapple_rope");
-    let grapple = lurch::assets::grapple(install).inspect_err(|e| warn!("the grapple's hook and rope: {e}")).ok();
     Ok(GameData {
         install: install.to_path_buf(),
         sounds: PlayerSounds::from_settings(&l.legend),
@@ -166,8 +258,8 @@ pub fn load(install: &Path, legend: &str, heirloom: Option<&Heirloom>) -> Result
         anims: ModelAnims::new(&l.weapon),
         arms_anims: ModelAnims::new(&l.arms),
         defaults,
-        arms: Arms { bones: ab, merge, meshes: l.arms.meshes, textures: l.arms_textures, constants: l.arms_constants, defaults: arms_defaults, reference, camera, camera_base, grapple_rope },
-        grapple,
+        arms: Arms { bones: ab, merge, meshes: l.arms.meshes, textures: l.arms_textures, constants: l.arms_constants, defaults: arms_defaults, reference, camera, camera_base },
+        prepared: Mutex::new(None),
         weapon_bones: wb,
         weapon_meshes: l.weapon.meshes,
         weapon_textures: l.weapon_textures,

@@ -10,7 +10,8 @@ use lurch::testmap;
 use lurch::world::World as CollisionWorld;
 use lurch_game::cmd::{CmdBuilder, CmdLog, CmdQueue, CmdPlugin};
 use lurch::anim::viewmodel::MeleeSwing;
-use lurch_game::sim::{without_view, History, Map, MeleeAttacks, Pose, Sim, SimPlugin, Spots, Swing, DIST_EPSILON, HISTORY};
+use lurch_game::sim::{without_view, History, Map, MeleeAttacks, Pose, Sim, SimPlugin, Spots, Swing, HISTORY};
+use lurch::sim::pilot::DIST_EPSILON;
 use lurch_game::{Config, Paused, Respawn};
 
 use bevy::input::ButtonState;
@@ -162,7 +163,7 @@ fn history_replays_bit_for_bit() {
     assert_eq!(clock, sim(&app).clock);
 }
 
-/// A floor of 40-unit tiles, as Minecraft's blocks make one: a hull exactly touching such a tile
+/// A floor of 40-unit tiles: a hull exactly touching such a tile
 /// starts every trace solid.
 #[test]
 fn an_empty_first_command_after_a_spawn_leaves_the_pilot_free_to_move() {

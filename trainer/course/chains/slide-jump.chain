@@ -1,0 +1,17 @@
+# A slide jumped out of as soon as the boost is safe.
+
+step Sprint forward
+  hold forward
+  due now
+  within 9
+
+step Crouch: slide
+  hold forward crouch
+  due speed 294
+  within 0.25
+
+step Jump out of the slide
+  hold forward crouch
+  tap jump
+  due slide ready
+  within 0.12

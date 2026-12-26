@@ -1,0 +1,28 @@
+# A slide jump into a wall, and the jump off it.
+
+step Sprint forward
+  hold forward
+  due now
+  within 9
+
+step Crouch: slide
+  hold forward crouch
+  due along 120
+  within 0.25
+
+step Jump out of the slide
+  hold forward crouch
+  tap jump
+  due slide ready
+  within 0.12
+
+step Let go of forward
+  due after 0.1
+  within 0.25
+  airborne
+
+step Jump off the wall
+  tap jump
+  due on wall
+  within 0.1
+  airborne

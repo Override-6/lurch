@@ -15,7 +15,10 @@
 //! A punch (`melee`) plays the melee weapon's attack activity through SendWeaponAnim, then the
 //! fists raise from it (`melee_over`).
 //!
-//! Not modelled: firing, reloading, switching and inspecting; the melee weapon's own start
+//! Inspecting (`inspect`) is ours, not recovered from the oracle: the weapon's inspect activity
+//! sent like any other while idle, sprinting or a punch cutting it short.
+//!
+//! Not modelled: firing, reloading and switching; the melee weapon's own start
 //! (`0xa3bea0`, which sets its attack times) and its recovery times
 //! (`melee_raise_recovery_animtime_*`); the weapon's
 //! one-handed and alternate activities (`0xa582a0`); the modifiers `airfast`, `althand` and
@@ -47,7 +50,7 @@ pub type Modifiers = u64;
 
 /// `0x854bc0`'s modifiers from the player after movement: `ads` while zoomed (`+0x1881`),
 /// `crouch` while the duck is going down or down, `wallrun` while the player's up is tilted,
-/// `wallhang`, `sprinting`, `air` off the ground, `sliding`, `grapple` while it is active, and
+/// `wallhang`, `sprinting`, `air` off the ground, `sliding`, and
 /// `airsprint` in the air when the sprint ended within 0.05 s of leaving the ground.
 pub fn player_modifiers(p: &Player) -> Modifiers {
     let air = p.ground.is_none();
@@ -59,7 +62,6 @@ pub fn player_modifiers(p: &Player) -> Modifiers {
         (MOD_SPRINTING, p.sprinting),
         (MOD_AIR, air),
         (MOD_SLIDING, p.sliding),
-        (30, p.grappling),
         (32, air && !(0.05 < (p.sprint_end_time - p.left_ground_time).abs())),
     ]
     .into_iter()
@@ -81,6 +83,11 @@ pub struct WeaponTimes {
     pub raise: f32,
     pub raise_from_sprint: f32,
     pub sprint_cycle: f32,
+    pub reload: f32,
+    pub reload_empty: f32,
+    pub rechamber: f32,
+    pub zoom_in: f32,
+    pub zoom_out: f32,
 }
 
 impl WeaponTimes {
@@ -92,6 +99,11 @@ impl WeaponTimes {
             raise: t("raise_time"),
             raise_from_sprint: t("raise_from_sprint_time"),
             sprint_cycle: t("sprintcycle_time"),
+            reload: t("reload_time"),
+            reload_empty: t("reloadempty_time"),
+            rechamber: t("rechamber_time"),
+            zoom_in: t("zoom_time_in"),
+            zoom_out: t("zoom_time_out"),
         }
     }
 }
@@ -106,6 +118,10 @@ pub enum WeaponState {
     Sprinting,
     /// The melee weapon's attack plays.
     Melee,
+    /// `ACT_VM_WEAPON_INSPECT` plays until its time runs out, then the weapon idles.
+    Inspecting,
+    /// A gun's shot, reload or rechamber plays; nothing but another of them cuts it.
+    Busy,
 }
 
 /// A punch as the melee weapon plays it: when its `AE_MELEE_ATTACK` comes, if its sequence has
@@ -203,7 +219,8 @@ pub struct Viewmodel {
     /// The activity and sequence asked for (`+0x1328`, `+0x1324`).
     ideal_activity: Option<Activity>,
     ideal: Option<Sequence>,
-    deployed: bool,
+    /// Drawn before: the next draw is the plain one, not the first draw's.
+    pub deployed: bool,
     next_idle: f32,
     /// While put away (Holster, `0xa44340`): when the lowering ends and the viewmodel goes.
     holstered: Option<f32>,
@@ -214,6 +231,8 @@ pub struct Viewmodel {
     /// Layers 0 and 1 keep their own transitions: the viewmodel's class answers true at vtable
     /// `+0x140`, so `0x5fc3f0` runs them and AccumulateLayers blends them (`0x7c0744`).
     pub layer_transitions: [Transitioner; 2],
+    /// The gun is aimed down its sights: the `ads` modifier, and no sprint loop.
+    pub ads: bool,
 }
 
 impl Viewmodel {
@@ -224,7 +243,8 @@ impl Viewmodel {
 
     /// The modifiers a sequence is chosen with (`0xa396c0`): the player's, then the weapon's.
     fn mods(&self) -> Vec<&str> {
-        let player = MODIFIERS.iter().enumerate().filter(|(n, _)| self.player >> n & 1 != 0).map(|(_, m)| *m);
+        let ads = self.ads as u64;
+        let player = MODIFIERS.iter().enumerate().filter(|(n, _)| (self.player | ads) >> n & 1 != 0).map(|(_, m)| *m);
         player.chain(self.modifiers.iter().map(String::as_str)).collect()
     }
 
@@ -249,6 +269,11 @@ impl Viewmodel {
             Some(Activity::VM_RAISE) => t.raise,
             Some(Activity::VM_RAISE_FROM_SPRINT) => t.raise_from_sprint,
             Some(Activity::VM_SPRINT | Activity::VM_ONEHANDED_SPRINT) => t.sprint_cycle,
+            Some(Activity::VM_RELOAD) => t.reload,
+            Some(Activity::VM_RELOADEMPTY) => t.reload_empty,
+            Some(Activity::VM_RECHAMBER) => t.rechamber,
+            Some(Activity::VM_ADS_IN) => t.zoom_in,
+            Some(Activity::VM_ADS_OUT) => t.zoom_out,
             _ => 0.0,
         };
         let d = if 0.0 < given { given } else { info.duration };
@@ -332,10 +357,10 @@ impl Viewmodel {
     /// weapon has one; otherwise, once the current activity has run, idle for a weapon that
     /// idles.
     pub fn weapon_idle(&mut self, set: &ModelAnims, sprinting: bool, now: f32) {
-        if self.state == WeaponState::Melee && now < self.next_idle {
+        if matches!(self.state, WeaponState::Melee | WeaponState::Busy) && now < self.next_idle {
             return;
         }
-        if sprinting && set.select(Activity::VM_SPRINT, &[], None).is_some() {
+        if sprinting && !self.ads && set.select(Activity::VM_SPRINT, &[], None).is_some() {
             self.state = WeaponState::Sprinting;
             if self.activity != Some(Activity::VM_SPRINT) {
                 self.send_weapon_anim(set, Activity::VM_SPRINT, now);
@@ -349,6 +374,51 @@ impl Viewmodel {
                 self.send_weapon_anim(set, Activity::VM_IDLE, now);
             }
         }
+    }
+
+    /// Plays the weapon's inspect while it idles and is out. False when it cannot.
+    pub fn inspect(&mut self, set: &ModelAnims, now: f32) -> bool {
+        if self.holstered.is_some() || self.ads || !matches!(self.state, WeaponState::Idle | WeaponState::Inspecting) {
+            return false;
+        }
+        if !self.send_weapon_anim(set, Activity::VM_WEAPON_INSPECT, now) {
+            return false;
+        }
+        self.state = WeaponState::Inspecting;
+        true
+    }
+
+    /// A gun's move: a shot, a reload or a rechamber. It plays at once over anything but a
+    /// holster, and the weapon idles once its time has run.
+    pub fn gun_move(&mut self, set: &ModelAnims, act: Activity, now: f32) -> bool {
+        if self.holstered.is_some() || !self.send_weapon_anim(set, act, now) {
+            return false;
+        }
+        self.state = WeaponState::Busy;
+        true
+    }
+
+    /// Aiming down the sights starts or ends: the move into or out of them, then the idle
+    /// that suits.
+    pub fn set_ads(&mut self, set: &ModelAnims, on: bool, now: f32) {
+        if self.ads == on {
+            return;
+        }
+        self.ads = on;
+        if self.holstered.is_some() || self.state == WeaponState::Busy {
+            return;
+        }
+        let act = if on { Activity::VM_ADS_IN } else { Activity::VM_ADS_OUT };
+        if self.send_weapon_anim(set, act, now) {
+            self.state = WeaponState::Idle;
+        } else {
+            self.next_idle = 0.0;
+        }
+    }
+
+    /// Whether the weapon has an inspect to play.
+    pub fn can_inspect(set: &ModelAnims) -> bool {
+        set.select(Activity::VM_WEAPON_INSPECT, &[], None).is_some()
     }
 
     /// RaiseWeapon from StopSprint (`0x8653c0`, `0xa44520`), for a weapon that was sprinting:

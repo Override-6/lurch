@@ -1,0 +1,26 @@
+name Neo strafe
+tier 3 Advanced
+about A loop of two hops that keeps you in place, impossible to follow. First hop: left, left + forward, all three, back + right. Second hop: left, tap back, left + back + right. Then again from the top. Do not rush it: the wait before back + right, and the long left after the hop, open the loop up. Keep the view still: the keys alone bring you back.
+yard flat
+goal stay
+laps 3
+
+do neutral-slide-jump
+
+loop
+
+do neo-hook
+
+step Hop on landing
+  hold back right
+  tap jump
+  due landed
+  within 0.1
+
+do neo-back
+
+step Hop on landing
+  hold left back right
+  tap jump
+  due landed
+  within 0.1

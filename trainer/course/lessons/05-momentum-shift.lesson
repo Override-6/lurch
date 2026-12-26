@@ -1,0 +1,40 @@
+name Momentum shift
+tier 2 Core tech
+about From a plain sprint jump, with the view still: left, back, right in one circle of the fingers. It sends the run back behind you.
+yard flat
+goal turn
+
+do run-up
+
+step Let go of forward
+  due speed 294
+  within 0.25
+
+step Jump
+  tap jump
+  due now
+  within 0.12
+
+step Left
+  hold left
+  due after 0.035
+  within 0.08
+  airborne
+
+step Left + back
+  hold left back
+  due after 0.035
+  within 0.08
+  airborne
+
+step Back
+  hold back
+  due after 0.035
+  within 0.08
+  airborne
+
+step Back + right
+  hold back right
+  due after 0.035
+  within 0.08
+  airborne

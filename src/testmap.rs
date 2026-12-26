@@ -7,6 +7,7 @@ use crate::sim::math::V3;
 use crate::sim::zipline::{Zipline, VERTICAL};
 use crate::world::{Tri, World};
 
+#[derive(Clone)]
 pub struct Spot {
     pub name: String,
     pub origin: V3,

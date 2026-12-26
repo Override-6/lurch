@@ -1,0 +1,16 @@
+name Tap strafe 90
+tier 2 Core tech
+about Round the corner: tap forward (scroll wheel) while turning left. Every tap pulls the run toward the view, at full strength only for 0.2 s.
+yard corner
+goal turn
+turn 500
+
+do side-slide-jump
+
+step Scroll forward taps, turning left
+  hold left
+  tap forward x6
+  due after 0.03
+  within 0.25
+  look 90
+  airborne

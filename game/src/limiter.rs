@@ -1,7 +1,8 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{Monitor, PrimaryMonitor};
@@ -26,6 +27,7 @@ impl Limiter {
     pub fn wait(&mut self) {
         let now = Instant::now();
         if self.next > now + SPIN {
+            #[cfg(not(target_arch = "wasm32"))]
             std::thread::sleep(self.next - now - SPIN);
         }
         while Instant::now() < self.next {
@@ -112,6 +114,11 @@ impl Plugin for LimiterPlugin {
         }
         let cap = FpsCap::default();
         cap.set(cfg.fps_max as f32);
+        // A page cannot sleep: the browser says when the next frame is.
+        if cfg!(target_arch = "wasm32") {
+            app.insert_resource(cap).add_systems(First, set_cap);
+            return;
+        }
         let limiter = FrameLimiter(Limiter::new(1), cap.clone());
         app.insert_resource(cap).add_systems(First, set_cap);
         match app.get_sub_app_mut(RenderApp).filter(|_| !cfg.pipelined) {

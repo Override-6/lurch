@@ -1,0 +1,26 @@
+name Slide jump
+tier 1 Basics
+about Slide at full sprint, then jump the moment the boost is safe: too early refunds the boost, too late bleeds speed. Then land, sprint on, and slide again once the boost is back, 2 s after the last slide.
+yard flat
+goal travel
+laps 3
+
+do slide-jump
+
+loop
+
+step Land and sprint on
+  hold forward
+  due landed
+  within 0.15
+
+step Crouch: slide
+  hold forward crouch
+  due after 1.4
+  within 0.25
+
+step Jump
+  hold forward crouch
+  tap jump
+  due slide ready
+  within 0.1

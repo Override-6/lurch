@@ -1,0 +1,7 @@
+name Wallbounce
+tier 2 Core tech
+about Slide jump at the wall, let go of forward, touch it past the top of the jump and jump off low. Under 47 units up gives height.
+yard wall
+goal height
+
+do wallbounce

@@ -1,0 +1,23 @@
+# Up a ledge, and a superglide off the end of the mantle.
+
+step Sprint forward
+  hold forward
+  due now
+  within 9
+
+step Jump at the ledge
+  hold forward
+  tap jump
+  due along 330
+  within 0.15
+
+step Jump at the end of the mantle
+  hold forward
+  tap jump
+  due glide window
+  within 0.03
+
+step Crouch one frame later
+  hold forward crouch
+  due next frame
+  within 0.004

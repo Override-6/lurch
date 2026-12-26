@@ -14,7 +14,7 @@ use crate::{advance_frame, common, config, FrameIndex, MenuCursor, MenuOpen, Pau
 /// The frametime of `tests/testmap.rs`.
 pub const SCRIPT_FRAMETIME: f32 = 0.004;
 
-pub const KEYS: [(&str, KeyCode); 14] = [
+pub const KEYS: [(&str, KeyCode); 17] = [
     ("KeyW", KeyCode::KeyW),
     ("KeyA", KeyCode::KeyA),
     ("KeyS", KeyCode::KeyS),
@@ -23,6 +23,9 @@ pub const KEYS: [(&str, KeyCode); 14] = [
     ("ControlLeft", KeyCode::ControlLeft),
     ("ShiftLeft", KeyCode::ShiftLeft),
     ("KeyC", KeyCode::KeyC),
+    ("KeyB", KeyCode::KeyB),
+    ("KeyJ", KeyCode::KeyJ),
+    ("KeyK", KeyCode::KeyK),
     ("KeyE", KeyCode::KeyE),
     ("KeyQ", KeyCode::KeyQ),
     ("KeyR", KeyCode::KeyR),

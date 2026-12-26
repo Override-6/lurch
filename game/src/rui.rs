@@ -6,9 +6,6 @@
 //! a thread at start, like the rest of the game's files (`data.rs`). Without an install the
 //! HUD keeps its own stand-ins (`hud.rs`).
 //!
-//! The grapple's clip (`cooldown.rs`) is what its crosshair's `ammoFrac` and the tactical
-//! panel's `chargeFrac` show.
-//!
 //! The special image source draws from the screen blur (`blur.rs`), sized here each frame to
 //! the target.
 //!
@@ -36,152 +33,26 @@ use bevy::shader::ShaderRef;
 use bevy::window::PrimaryWindow;
 use lurch::assets::texture::Texture;
 use lurch::rui::draw::{Draws, Quad, SPECIAL_ATLAS};
-use lurch::rui::{Frame as RuiFrame, Globals, Rui, Topology, Ui, Value, RUI_DRAW_HUD, RUI_DRAW_POSTEFFECTS};
+use lurch::rui::{Frame as RuiFrame, Globals, Rui, Topology, Ui, Value, RUI_DRAW_HUD};
 use lurch::vgui::settings::{self, SettingsMenu};
 use lurch::assets::keyvalues::atof;
 use lurch::vgui::slider::ConVarValue;
 use lurch::vgui::{Menu, Paint, Screen};
 
 use crate::blur::{BlurPlugin, BlurSource, ScreenBlur};
-use crate::cooldown;
 use crate::data::Data;
-use crate::hud::GrappleRange;
 use crate::sim::{Map, Pose, Sim};
 use crate::view::ViewImage;
 use crate::binds::{button_code, Input};
 use crate::{common, Config, Frame, GameMenu, HudVisible, KeyTrap, MenuCursor, MenuOpen, MenuSound, Paused};
 
+mod material;
+pub use material::*;
+
 pub const UI_LAYER: usize = 3;
-/// `HUD_Z_BASE` (`sh_consts.gnut`).
-const HUD_Z_BASE: i16 = 300;
-const GRAPPLE: &str = "mp_ability_grapple";
-/// Pathfinder's ultimate, whose panel the Minecraft host shows uncharged.
-const ULTIMATE: &str = "mp_weapon_zipline";
-/// The space between the host's HUD and the game's panels beside it, over the target's height.
-const HOST_GAP: f32 = 0.02;
 const SHADER: &str = "embedded://lurch_game/rui.wgsl";
 const VGUI_SHADER: &str = "embedded://lurch_game/vgui.wgsl";
 const SYSTEM_MENU: &str = "scripts/resource/ui/menus/system.menu";
-
-const ATTRIBUTE_UV: MeshVertexAttribute = MeshVertexAttribute::new("RuiUv", 0x5255_4901, VertexFormat::Float32x4);
-const ATTRIBUTE_TEXT: MeshVertexAttribute = MeshVertexAttribute::new("RuiText", 0x5255_4902, VertexFormat::Float32x2);
-const ATTRIBUTE_DATA: MeshVertexAttribute = MeshVertexAttribute::new("RuiData", 0x5255_4903, VertexFormat::Sint32x4);
-const ATTRIBUTE_BOUNDS: MeshVertexAttribute = MeshVertexAttribute::new("RuiBounds", 0x5255_4904, VertexFormat::Float32x4);
-const ATTRIBUTE_MASK_BOUNDS: MeshVertexAttribute = MeshVertexAttribute::new("RuiMaskBounds", 0x5255_4905, VertexFormat::Float32x4);
-const ATTRIBUTE_PIXEL: MeshVertexAttribute = MeshVertexAttribute::new("RuiPixel", 0x5255_4906, VertexFormat::Float32x2);
-
-/// The game's UI material: an atlas (or a font's), a mask atlas, this frame's styles
-/// (`UiShaderStyle_s`, `rui.wgsl`) and a font's glyph bounds (`g_fontBounds`).
-#[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct RuiMaterial {
-    #[texture(0)]
-    #[sampler(1)]
-    image: Handle<Image>,
-    #[texture(2)]
-    #[sampler(3)]
-    mask: Handle<Image>,
-    #[storage(4, read_only)]
-    styles: Handle<ShaderBuffer>,
-    #[storage(5, read_only)]
-    glyphs: Handle<ShaderBuffer>,
-    /// The run's place in draw order. Each run's mesh has its centre at the origin, so in the
-    /// transparent pass this alone orders them.
-    order: f32,
-}
-
-impl Material for RuiMaterial {
-    fn vertex_shader() -> ShaderRef {
-        SHADER.into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        SHADER.into()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Premultiplied
-    }
-
-    fn depth_bias(&self) -> f32 {
-        self.order
-    }
-
-    fn enable_prepass() -> bool {
-        false
-    }
-
-    fn enable_shadows() -> bool {
-        false
-    }
-
-    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
-        let attributes = [
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            ATTRIBUTE_UV.at_shader_location(1),
-            ATTRIBUTE_TEXT.at_shader_location(2),
-            ATTRIBUTE_DATA.at_shader_location(3),
-            ATTRIBUTE_BOUNDS.at_shader_location(4),
-            ATTRIBUTE_MASK_BOUNDS.at_shader_location(5),
-            ATTRIBUTE_PIXEL.at_shader_location(6),
-        ];
-        descriptor.vertex.buffers = vec![layout.0.get_layout(&attributes)?];
-        if let Some(depth) = descriptor.depth_stencil.as_mut() {
-            depth.depth_write_enabled = Some(false);
-            depth.depth_compare = Some(bevy::render::render_resource::CompareFunction::Always);
-        }
-        Ok(())
-    }
-}
-
-/// A VGUI image (`vgui.wgsl`): its texture, the draw colour and the clip rectangle, ordered
-/// among the RUI's runs as they are.
-#[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct VguiMaterial {
-    #[texture(0)]
-    #[sampler(1)]
-    image: Handle<Image>,
-    #[uniform(2)]
-    color: Vec4,
-    #[uniform(3)]
-    clip: Vec4,
-    order: f32,
-}
-
-impl Material for VguiMaterial {
-    fn vertex_shader() -> ShaderRef {
-        VGUI_SHADER.into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        VGUI_SHADER.into()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-
-    fn depth_bias(&self) -> f32 {
-        self.order
-    }
-
-    fn enable_prepass() -> bool {
-        false
-    }
-
-    fn enable_shadows() -> bool {
-        false
-    }
-
-    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
-        let attributes = [Mesh::ATTRIBUTE_POSITION.at_shader_location(0), Mesh::ATTRIBUTE_UV_0.at_shader_location(1), ATTRIBUTE_PIXEL.at_shader_location(2)];
-        descriptor.vertex.buffers = vec![layout.0.get_layout(&attributes)?];
-        if let Some(depth) = descriptor.depth_stencil.as_mut() {
-            depth.depth_write_enabled = Some(false);
-            depth.depth_compare = Some(bevy::render::render_resource::CompareFunction::Always);
-        }
-        Ok(())
-    }
-}
 
 /// The camera that draws the game's UI when there is no viewmodel: the last over the view, so
 /// it also hosts the shell's own Bevy UI (a later camera on the same target would resolve over
@@ -217,26 +88,20 @@ struct Crosshair {
     args: Vec<(String, String)>,
 }
 
-/// The crosshairs of the weapons the HUD shows: the fists, in use, and the grapple, an
-/// offhand. Which of a weapon's crosshairs show is read from the setting names: while in use,
-/// `active_crosshair_count` from `rui_crosshair_index`; an offhand's from
-/// `ordnance_crosshair_always_on_start_index` on, always. The engine's own choice is not
-/// ported.
-fn crosshairs(ui: &Ui, install: &std::path::Path, weapon: &str, in_use: bool) -> Vec<Crosshair> {
+/// The crosshairs of a weapon in use: `active_crosshair_count` from `rui_crosshair_index`. The
+/// engine's own choice is not ported.
+fn crosshairs(ui: &Ui, install: &std::path::Path, weapon: &str) -> Vec<Crosshair> {
     let (Ok(script), Ok(data)) = (lurch::assets::script::weapon(install, weapon), lurch::assets::script::crosshairs(install, weapon)) else {
         warn!("{weapon}: no weapon script");
         return Vec::new();
     };
     let num = |k: &str, d: usize| script.get(k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(d);
     let (first, count) = (num("rui_crosshair_index", 0), num("active_crosshair_count", data.crosshairs.len()));
-    let always_from = script.get("ordnance_crosshair_always_on_start_index").and_then(|v| v.parse::<usize>().ok());
     data.crosshairs
         .iter()
         .enumerate()
         .filter_map(|(i, c)| {
-            let shown = in_use && (first..first + count).contains(&i);
-            let always = always_from.is_some_and(|k| i >= k && i < count);
-            if !shown && !always {
+            if !(first..first + count).contains(&i) {
                 return None;
             }
             let name = c.ui.trim_start_matches("ui/").trim_end_matches(".rpak");
@@ -251,78 +116,6 @@ fn crosshairs(ui: &Ui, install: &std::path::Path, weapon: &str, in_use: bool) ->
         .collect()
 }
 
-/// The player's panel (`SURVIVAL_HUD_PLAYER`) as `SURVIVAL_PopulatePlayerInfoRui`
-/// (`cl_gamemode_survival.nut`) sets it up, at game time `now`, with the legend's portrait.
-/// `name` is any text: the host draws over the name and the bars, and the name's first glyph
-/// is where they start (`player_panel`).
-fn player_panel(ui: &Ui, data: Option<&Data>, now: f32) -> Option<Rui> {
-    let mut rui = ui.create("survival_player_hud_v2", RUI_DRAW_POSTEFFECTS, HUD_Z_BASE)?;
-    rui.set_bool(ui, "useShields", true);
-    rui.set_string(ui, "name", "lurch");
-    rui.set_game_time(ui, "trackedPlayerChangeTime", now);
-    for name in ["playerHealthFrac", "playerTargetHealthFrac"] {
-        rui.set_float(ui, name, 1.0);
-    }
-    if let Some(icon) = data.and_then(|d| d.0.character.as_ref()).and_then(|c| c.str("galleryPortrait")) {
-        rui.set_image(ui, "playerIcon", icon);
-    }
-    Some(rui)
-}
-
-/// The tactical's panel for the grapple, as `ClWeaponStatus_AddClient` creates it, at game time
-/// `now`.
-fn tactical(ui: &Ui, install: &std::path::Path, now: f32) -> Option<Rui> {
-    let w = lurch::assets::script::weapon(install, GRAPPLE).ok()?;
-    offhand(ui, &w, now, "tactical_ability_hud", [cooldown::CLIP_SIZE, cooldown::AMMO_PER_SHOT, cooldown::AMMO_MIN_TO_FIRE], "%offhand1%")
-}
-
-/// The ultimate's panel for Pathfinder's zipline as `ClWeaponStatus_AddClient` creates it
-/// (`ability_hud`, without the playlist's `hud_ultimate_ready_video`) on `OFFHAND_INVENTORY`,
-/// at game time `now`, uncharged: no ultimate is modelled.
-fn ultimate(ui: &Ui, install: &std::path::Path, now: f32) -> Option<Rui> {
-    let w = lurch::assets::script::weapon(install, ULTIMATE).ok()?;
-    let ammo = |k: &str| w.get(k).and_then(|v| v.parse().ok());
-    let mut rui = offhand(ui, &w, now, "ability_hud", [ammo("ammo_clip_size")?, ammo("ammo_per_shot")?, ammo("ammo_min_to_fire")?], "%offhand4%")?;
-    rui.set_int(ui, "ultimateCredits", -1);
-    rui.set_float(ui, "chargeFrac", 0.0);
-    rui.set_float(ui, "refillRate", 0.0);
-    Some(rui)
-}
-
-/// An offhand's panel as `InitOffhandRui` (`cl_weapon_status.gnut`) sets it up for a
-/// `cooldown_type ammo` weapon with settings `w` and `[clip, per shot, min to fire]` ammo, with
-/// the hint `UpdateOffhandRuiVisibility` gives its slot.
-fn offhand(ui: &Ui, w: &HashMap<String, String>, now: f32, element: &str, [clip, per_shot, min]: [i32; 3], hint: &str) -> Option<Rui> {
-    let mut rui = ui.create(element, RUI_DRAW_POSTEFFECTS, HUD_Z_BASE)?;
-    rui.set_game_time(ui, "hintTime", now);
-    for name in ["isTitan", "isReverseCharge", "isPaused"] {
-        rui.set_bool(ui, name, false);
-    }
-    let floats = [("useFrac", 0.0), ("chargeMaxFrac", 1.0), ("minFireFrac", min as f32 / clip as f32), ("readyFrac", 0.0), ("dryfireFrac", 0.0), ("chargeFracCaution", 0.0), ("chargeFracAlert", 0.0), ("chargeFracAlertSpeed", 16.0), ("chargeFracAlertScale", 1.0), ("bleedoutEndTime", 0.0), ("reviveEndTime", 0.0)];
-    for (name, v) in floats {
-        rui.set_float(ui, name, v);
-    }
-    rui.set_value(ui, "segments", Value::Int(clip / per_shot));
-    rui.set_value(ui, "ammoMinToFire", Value::Int(min));
-    rui.set_image(ui, "hudIcon", w.get("hud_icon").map_or("", String::as_str));
-    rui.set_string(ui, "hintText", hint);
-    Some(rui)
-}
-
-/// What an offhand's panel takes each frame besides its charge: the legend's ultimate colours
-/// and the target's virtual screen.
-fn offhand_frame(ui: &Ui, t: &mut Rui, data: Option<&Data>, width: f32, height: f32) {
-    if let Some(c) = data.and_then(|d| d.0.character.as_ref()) {
-        for (arg, key) in [("ultimateColor", "hudUltimateColor"), ("ultimateColorHighlight", "hudUltimateColorHighlight")] {
-            if let Some(v) = c.float3(key).map(script_srgb_to_linear) {
-                t.set_value(ui, arg, Value::Vector([v[0], v[1], v[2], 1.0]));
-            }
-        }
-    }
-    let [vw, vh] = lurch::rui::virtual_screen(width, height);
-    (t.size, t.inv_size) = ([vw, vh], [1.0 / vw, 1.0 / vh]);
-}
-
 /// The script's `SrgbToLinear` (native `0x7a5d20`, each lane `0x7158c0`): the engine's curve
 /// (`0x270130`), but the straight scale at the threshold as well as below it.
 fn script_srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
@@ -332,90 +125,21 @@ fn script_srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
 
 /// The value the engine binds a crosshair argument to (the names at `0x1477700`), from what
 /// lurch has. None for the ones it does not model.
-fn weapon_value(var: &str, sim: &Sim, range: &GrappleRange, grapple: bool) -> Option<Value> {
+fn weapon_value(var: &str, sim: &Sim, gun: Option<(f32, f32, bool, bool)>) -> Option<Value> {
     let p = &sim.pilot.player;
+    let (spread, zoom, firing, reloading) = gun.unwrap_or_default();
     Some(match var {
+        "weapon_spread" => Value::Float(spread),
+        "player_zoomFrac" => Value::Float(zoom),
+        "weapon_is_firing" => Value::Bool(firing),
+        "weapon_is_reloading" => Value::Bool(reloading),
         "player_is_sprinting" => Value::Bool(p.sprinting),
-        "weapon_is_reloading" | "weapon_is_amped" | "weapon_is_disabled" | "weapon_is_firing" => Value::Bool(false),
-        "weapon_spread" | "player_zoomFrac" | "crosshair_movement_x" | "crosshair_movement_y" | "weapon_script_time_0" | "eWeaponVar.custom_float_0" => Value::Float(0.0),
+        "weapon_is_amped" | "weapon_is_disabled" => Value::Bool(false),
+        "crosshair_movement_x" | "crosshair_movement_y" | "weapon_script_time_0" | "eWeaponVar.custom_float_0" => Value::Float(0.0),
         "crosshair_team_color" => Value::Vector([1.0, 1.0, 1.0, 1.0]),
-        "progress_weapon_clip_ammo_frac" => Value::Float(if grapple { sim.grapple_clip.fraction() } else { 1.0 }),
-        "grapple_in_range" => Value::Bool(range.shown),
-        "grapple_in_range_time" => Value::Float(range.in_time),
-        "grapple_out_of_range_time" => Value::Float(range.out_time),
+        "progress_weapon_clip_ammo_frac" => Value::Float(1.0),
         _ => return None,
     })
-}
-
-/// Another game's HUD drawn over the shell's, for the shell drawn over that game. The shell
-/// draws the player panel's frame and portrait and leaves its contents to the host, mirrors
-/// the player panel with the ultimate's at the right edge, and leaves the middle of the
-/// bottom to the host's own bar (`HostBar`), with the tactical's panel left of it. Written each
-/// frame, in the target's pixels.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub struct HostHud {
-    /// The box the player panel's name and bars fill in the game, as tall as the panel:
-    /// left, top, right, bottom.
-    pub panel: Option<[f32; 4]>,
-    /// How far left the host's bar may reach and leave room for the tactical's panel between
-    /// it and the player panel.
-    pub room: Option<f32>,
-    /// Where the shell puts the player panel, the tactical's and the ultimate's, before the
-    /// host's layout moves them: left, top, right, bottom.
-    pub rects: [Option<[f32; 4]>; 3],
-}
-
-/// The left edge of the host's bar in the middle of the bottom, in the target's pixels: the
-/// tactical's panel moves left of it when it would reach it.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct HostBar(pub f32);
-
-/// Where the host's player put one of the shell's panels: its top left corner `offset` target
-/// pixels from where the shell puts it, drawn `scale` times its size from there.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Place {
-    pub offset: [f32; 2],
-    pub scale: f32,
-}
-
-impl Default for Place {
-    fn default() -> Self {
-        Place { offset: [0.0; 2], scale: 1.0 }
-    }
-}
-
-/// The host's own layout of the player panel, the tactical's and the ultimate's.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub struct HostLayout {
-    pub player: Place,
-    pub tactical: Place,
-    pub ultimate: Place,
-}
-
-/// Where `p` moves a point of something whose bounds are `b`, in a target `size` pixels big.
-fn placed(c: [f32; 2], b: [f32; 4], p: Place, size: [f32; 2]) -> [f32; 2] {
-    std::array::from_fn(|i| (c[i] - b[i]) * p.scale + b[i] + p.offset[i] / size[i])
-}
-
-fn place(quads: &mut [Quad], b: [f32; 4], p: Place, size: [f32; 2]) {
-    for c in quads.iter_mut().flat_map(|q| q.corners.iter_mut()) {
-        *c = placed(*c, b, p, size);
-    }
-}
-
-fn shift_x(quads: &mut [Quad], dx: f32) {
-    for c in quads.iter_mut().flat_map(|q| q.corners.iter_mut()) {
-        c[0] += dx;
-    }
-}
-
-/// The bounds of the quads' corners, `[x0, y0, x1, y1]` in the quads' own units.
-fn bounds(quads: &[Quad]) -> Option<[f32; 4]> {
-    let mut b = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-    for c in quads.iter().flat_map(|q| q.corners) {
-        b = [b[0].min(c[0]), b[1].min(c[1]), b[2].max(c[0]), b[3].max(c[1])];
-    }
-    (b[0] <= b[2]).then_some(b)
 }
 
 /// The runtime and the instances the HUD shows.
@@ -423,12 +147,9 @@ fn bounds(quads: &[Quad]) -> Option<[f32; 4]> {
 pub struct Runtime {
     pub ui: Arc<Ui>,
     frame: RuiFrame,
-    /// The fists' crosshairs, then the grapple's.
-    crosshairs: Vec<(Crosshair, bool)>,
-    tactical: Option<Rui>,
-    /// The player's panel and the ultimate's, with a `HostHud` only.
-    player: Option<Rui>,
-    ultimate: Option<Rui>,
+    /// Each holdable weapon's crosshairs, tagged with its weapon script: the held weapon's are drawn,
+    /// else the fists'.
+    crosshairs: Vec<(Crosshair, &'static str)>,
     atlases: Vec<Option<Handle<Image>>>,
     /// Each font atlas's texture and glyph bounds.
     fonts: Vec<(Option<Handle<Image>>, Handle<ShaderBuffer>)>,
@@ -481,7 +202,7 @@ impl Plugin for RuiPlugin {
         app.add_plugins((MaterialPlugin::<RuiMaterial>::default(), MaterialPlugin::<VguiMaterial>::default(), BlurPlugin))
             .insert_resource(Loading(Mutex::new(rx)))
             .add_systems(PreUpdate, finish)
-            .add_systems(Update, (draw.run_if(resource_exists::<Runtime>).after(crate::hud::GrappleRangeSet), own_camera.run_if(resource_exists::<Runtime>), host_bevy_ui).in_set(Frame::View));
+            .add_systems(Update, (draw.run_if(resource_exists::<Runtime>), own_camera.run_if(resource_exists::<Runtime>), host_bevy_ui).in_set(Frame::View));
         if !cfg.scripted {
             app.add_systems(Update, menu_cursor.in_set(Frame::Make));
         }
@@ -497,7 +218,7 @@ fn atlas_image(t: &Texture) -> Option<Image> {
 }
 
 #[allow(clippy::too_many_arguments)] // Bevy's system parameters
-fn finish(mut commands: Commands, loading: Option<Res<Loading>>, cfg: Res<Config>, sim: Option<Res<Sim>>, data: Option<Res<Data>>, host: Option<Res<HostHud>>, mut images: ResMut<Assets<Image>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+fn finish(mut commands: Commands, loading: Option<Res<Loading>>, cfg: Res<Config>, mut images: ResMut<Assets<Image>>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
     let Some(loading) = loading else { return };
     let Ok(result) = loading.0.lock().unwrap().try_recv() else { return };
     commands.remove_resource::<Loading>();
@@ -541,20 +262,12 @@ fn finish(mut commands: Commands, loading: Option<Res<Loading>>, cfg: Res<Config
         })
         .collect();
     let mut crosshair_list = Vec::new();
-    let mut tactical_hud = None;
     if let Some(install) = cfg.r5r.as_deref() {
-        crosshair_list.extend(crosshairs(&ui, install, lurch::assets::FISTS, true).into_iter().map(|c| (c, false)));
-        crosshair_list.extend(crosshairs(&ui, install, GRAPPLE, false).into_iter().map(|c| (c, true)));
-        tactical_hud = tactical(&ui, install, sim.as_ref().map_or(0.0, |s| s.view_now));
-        if tactical_hud.is_none() {
-            warn!("no tactical_ability_hud in this install's UI");
+        let weapons = std::iter::once(lurch::assets::FISTS).chain(lurch::assets::HEIRLOOMS.iter().map(|h| h.weapon));
+        for w in weapons {
+            crosshair_list.extend(crosshairs(&ui, install, w).into_iter().map(|c| (c, w)));
         }
     }
-    let now = sim.as_ref().map_or(0.0, |s| s.view_now);
-    let (player, ultimate) = match (host.is_some(), cfg.r5r.as_deref()) {
-        (true, Some(install)) => (player_panel(&ui, data.as_deref(), now), ultimate(&ui, install, now)),
-        _ => (None, None),
-    };
     let (system_menu, misc_menu, vgui_textures) = cfg.r5r.as_deref().map(|install| menus(&ui, install, &mut images)).unwrap_or_default();
     let mut ui = ui;
     let localized = |token: &str| String::from_utf16_lossy(ui.localized(token.as_bytes()).unwrap_or(&[])).trim_end_matches('\0').to_string();
@@ -564,9 +277,6 @@ fn finish(mut commands: Commands, loading: Option<Res<Loading>>, cfg: Res<Config
         ui: Arc::new(ui),
         frame: RuiFrame::default(),
         crosshairs: crosshair_list,
-        tactical: tactical_hud,
-        player,
-        ultimate,
         atlases,
         fonts,
         white,
@@ -631,7 +341,7 @@ fn menus(ui: &Ui, install: &std::path::Path, images: &mut Assets<Image>) -> (Opt
 /// The window's cursor in the target's pixels, for the menus.
 fn menu_cursor(windows: Query<&Window, With<PrimaryWindow>>, view: Option<Res<ViewImage>>, images: Res<Assets<Image>>, mut cursor: ResMut<MenuCursor>) {
     let Ok(w) = windows.single() else { return };
-    let target = view.and_then(|v| images.get(&v.0)).map_or(Vec2::new(w.width(), w.height()), |i| Vec2::new(i.width() as f32, i.height() as f32));
+    let target = view.and_then(|v| images.get(&v.0)).map_or(Vec2::new(w.physical_width() as f32, w.physical_height() as f32), |i| Vec2::new(i.width() as f32, i.height() as f32));
     cursor.0 = w.cursor_position().map(|p| p / Vec2::new(w.width(), w.height()) * target).map(|p| (p.x, p.y));
 }
 
@@ -784,7 +494,6 @@ type DrawRest<'w, 's> = (
     MessageWriter<'w, MenuSound>,
     Res<'w, ButtonInput<KeyCode>>,
     ResMut<'w, KeyTrap>,
-    (Option<ResMut<'w, HostHud>>, Option<Res<'w, HostBar>>, Option<Res<'w, HostLayout>>),
 );
 
 #[allow(clippy::too_many_arguments)] // Bevy's system parameters
@@ -794,8 +503,7 @@ fn draw(
     sim: Res<Sim>,
     mut map: ResMut<Map>,
     pose: Res<Pose>,
-    data: Option<Res<Data>>,
-    range: Res<GrappleRange>,
+    gun: Option<Res<crate::gun::Gun>>,
     visible: Res<HudVisible>,
     windows: Query<&Window, With<PrimaryWindow>>,
     view: Option<Res<ViewImage>>,
@@ -804,10 +512,10 @@ fn draw(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<RuiMaterial>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
-    (mut batches, mut shown, mut vgui_materials, mut menu_open, mut paused, real, mouse, cursor, mut convars, mut wheel, mut sounds, keyboard, mut trap, (mut host, host_bar, layout)): DrawRest,
+    (mut batches, mut shown, mut vgui_materials, mut menu_open, mut paused, real, mouse, cursor, mut convars, mut wheel, mut sounds, keyboard, mut trap): DrawRest,
 ) {
     let target = view.and_then(|v| images.get(&v.0)).map(|i| (i.width() as f32, i.height() as f32));
-    let (width, height) = target.or_else(|| windows.single().ok().map(|w| (w.width(), w.height()))).unwrap_or((cfg.size.0 as f32, cfg.size.1 as f32));
+    let (width, height) = target.or_else(|| windows.single().ok().map(|w| (w.physical_width() as f32, w.physical_height() as f32))).unwrap_or((cfg.size.0 as f32, cfg.size.1 as f32));
     let now = sim.view_now;
     let mut globals = Globals::new(now, width, height);
     globals.set_clock(real.elapsed().as_micros() as u64);
@@ -831,9 +539,17 @@ fn draw(
     rt.frame.screen_blur = Some(backbuffer.map(|x| x as i32));
     let ui = rt.ui.clone();
     let mut draws = Draws::default();
-    for (c, grapple) in rt.crosshairs.iter_mut().filter(|_| visible.0) {
+    let held = cfg.heirloom.map_or(lurch::assets::FISTS, |h| h.weapon);
+    let held = if rt.crosshairs.iter().any(|c| c.1 == held) { held } else { lurch::assets::FISTS };
+    let [vw, vh] = lurch::rui::virtual_screen(width, height);
+    for (c, _) in rt.crosshairs.iter_mut().filter(|c| visible.0 && c.1 == held) {
+        (c.rui.size, c.rui.inv_size) = ([vw, vh], [1.0 / vw, 1.0 / vh]);
         for (arg, var) in &c.args {
-            match weapon_value(var, &sim, &range, *grapple) {
+            let held_gun = gun.as_ref().and_then(|g| g.crosshair(sim.view_now));
+            // The crosshairs space their pieces by the screen's width and size them by its height.
+            let half_view = (crate::convert::vfov(pose.0.fov) * 0.5).tan() * (9.0 / 16.0) * (width / height);
+            let held_gun = held_gun.map(|(spread, zoom, firing, reloading)| ((spread.to_radians() * 0.5).tan() / half_view, zoom, firing, reloading));
+            match weapon_value(var, &sim, held_gun) {
                 Some(v) => {
                     c.rui.set_value(&ui, arg, v);
                 }
@@ -852,87 +568,6 @@ fn draw(
                     warn!("{}: {stop:?}", c.rui.name);
                 }
             }
-        }
-    }
-    let mut tactical_quads = None;
-    if let Some(t) = rt.tactical.as_mut() {
-        t.set_bool(&ui, "isVisible", visible.0);
-        t.set_float(&ui, "chargeFrac", sim.grapple_clip.fraction());
-        t.set_float(&ui, "refillRate", sim.grapple_clip.refill_rate());
-        offhand_frame(&ui, t, data.as_deref(), width, height);
-        match ui.update(t, &globals, &topology, &mut rt.frame) {
-            Ok(true) => {
-                let from = draws.quads.len();
-                ui.draws(t, &rt.frame, &mut draws);
-                tactical_quads = Some(from..draws.quads.len());
-            }
-            Ok(false) => {}
-            Err(stop) => {
-                if rt.reported.insert(format!("{}: {stop:?}", t.name)) {
-                    warn!("{}: {stop:?}", t.name);
-                }
-            }
-        }
-    }
-    if let Some(host) = host.as_deref_mut() {
-        let size = [width, height, width, height];
-        let gap = HOST_GAP * height / width;
-        let mut frame = None;
-        host.panel = None;
-        let layout = layout.as_deref().copied().unwrap_or_default();
-        let px = [width, height];
-        host.rects = [None; 3];
-        if let Some(t) = rt.player.as_mut() {
-            if let Some(icon) = data.as_ref().filter(|d| d.is_changed()).and_then(|d| d.0.character.as_ref()).and_then(|c| c.str("galleryPortrait")) {
-                t.set_image(&ui, "playerIcon", icon);
-            }
-            t.set_bool(&ui, "isVisible", visible.0);
-            let [vw, vh] = lurch::rui::virtual_screen(width, height);
-            (t.size, t.inv_size) = ([vw, vh], [1.0 / vw, 1.0 / vh]);
-            if let Ok(true) = ui.update(t, &globals, &topology, &mut rt.frame) {
-                let from = draws.quads.len();
-                ui.draws(t, &rt.frame, &mut draws);
-                let name = draws.quads[from..].iter().position(|q| q.flags >> 12 == 0).map_or(draws.quads.len(), |i| from + i);
-                frame = bounds(&draws.quads[from..name]);
-                if let (Some(panel), Some(contents)) = (frame, bounds(&draws.quads[name..])) {
-                    let (lo, hi) = (placed([contents[0], panel[1]], panel, layout.player, px), placed([contents[2], panel[3]], panel, layout.player, px));
-                    host.panel = Some(std::array::from_fn(|i| [lo[0], lo[1], hi[0], hi[1]][i] * size[i]));
-                }
-                draws.quads.truncate(name);
-                if let Some(panel) = frame {
-                    place(&mut draws.quads[from..], panel, layout.player, px);
-                    host.rects[0] = Some(std::array::from_fn(|i| panel[i] * size[i]));
-                }
-            }
-        }
-        if let (Some(t), Some(panel)) = (rt.ultimate.as_mut(), frame) {
-            t.set_bool(&ui, "isVisible", visible.0);
-            offhand_frame(&ui, t, data.as_deref(), width, height);
-            if let Ok(true) = ui.update(t, &globals, &topology, &mut rt.frame) {
-                let from = draws.quads.len();
-                ui.draws(t, &rt.frame, &mut draws);
-                if let Some(b) = bounds(&draws.quads[from..]) {
-                    shift_x(&mut draws.quads[from..], (1.0 - panel[0]) - b[2]);
-                    let b = [b[0] + (1.0 - panel[0]) - b[2], b[1], 1.0 - panel[0], b[3]];
-                    place(&mut draws.quads[from..], b, layout.ultimate, px);
-                    host.rects[2] = Some(std::array::from_fn(|i| b[i] * size[i]));
-                }
-            }
-        }
-        let tactical = tactical_quads.and_then(|r| Some((bounds(&draws.quads[r.clone()])?, r)));
-        host.room = match (frame, &tactical) {
-            (Some(panel), Some((b, _))) => Some((panel[2] + gap + (b[2] - b[0]) + gap) * width),
-            (Some(panel), None) => Some((panel[2] + gap) * width),
-            _ => None,
-        };
-        if let Some((mut b, r)) = tactical {
-            let over = host_bar.map_or(0.0, |bar| b[2] - (bar.0 / width - gap));
-            if over > 0.0 && layout.tactical == Place::default() {
-                shift_x(&mut draws.quads[r.clone()], -over);
-                (b[0], b[2]) = (b[0] - over, b[2] - over);
-            }
-            place(&mut draws.quads[r], b, layout.tactical, px);
-            host.rects[1] = Some(std::array::from_fn(|i| b[i] * size[i]));
         }
     }
     if visible.0 {

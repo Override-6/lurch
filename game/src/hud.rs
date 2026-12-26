@@ -7,7 +7,7 @@ use lurch::sim::math::is_world_up;
 
 use crate::binds::WheelMode;
 use crate::cmd::CmdBuilder;
-use crate::sim::{Map, Pose, Sim, Spots};
+use crate::sim::{Pose, Sim, Spots};
 use crate::view::DisplayInfo;
 use crate::{common, Config, Frame, HudVisible, Paused};
 
@@ -20,30 +20,6 @@ pub struct HudText;
 
 #[derive(Component)]
 pub struct Crosshair;
-
-/// Pathfinder's grapple indicator when the game's UI is not loaded: a ring on the crosshair that
-/// turns blue while the grapple is in range, drawn after the wiki's description. With the
-/// install's UI, `rui.rs` draws the game's own `ui/crosshair_grapple` instead.
-#[derive(Component)]
-pub struct GrappleRing;
-
-const RING: f32 = 26.0;
-const RING_EASE: f32 = 0.1;
-
-/// The client's in-range answer, a frame late as the game's queued ray is, and when it last
-/// turned in and out of range (the RUI's `grapple_in_range_time`, `grapple_out_of_range_time`).
-#[derive(Resource, Default)]
-pub struct GrappleRange {
-    queued: bool,
-    pub shown: bool,
-    since: f32,
-    pub in_time: f32,
-    pub out_time: f32,
-}
-
-/// Where this frame's `GrappleRange` is settled.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct GrappleRangeSet;
 
 /// Frames and real time since the fps figure was last refreshed.
 #[derive(Resource, Clone, Copy, Debug, Default)]
@@ -74,9 +50,8 @@ impl Plugin for HudPlugin {
         common(app);
         app.init_resource::<FpsMeter>()
             .init_resource::<DisplayInfo>()
-            .init_resource::<GrappleRange>()
             .add_systems(Startup, spawn_hud)
-            .add_systems(Update, (hud, grapple_ring.in_set(GrappleRangeSet)).in_set(Frame::View));
+            .add_systems(Update, hud.in_set(Frame::View));
     }
 }
 
@@ -87,53 +62,6 @@ fn spawn_hud(mut commands: Commands) {
         Node { position_type: PositionType::Absolute, left: percent(50), top: percent(50), width: px(4), height: px(4), margin: UiRect::all(px(-2)), ..default() },
         BackgroundColor(Color::WHITE),
     ));
-    commands.spawn((
-        GrappleRing,
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(50),
-            top: percent(50),
-            width: px(RING),
-            height: px(RING),
-            margin: UiRect::all(px(-RING * 0.5)),
-            border: UiRect::all(px(2)),
-            border_radius: BorderRadius::MAX,
-            ..default()
-        },
-        BorderColor::all(Color::NONE),
-    ));
-}
-
-fn grapple_ring(
-    sim: Res<Sim>,
-    mut map: ResMut<Map>,
-    visible: Res<HudVisible>,
-    rui: Option<Res<crate::rui::Runtime>>,
-    mut range: ResMut<GrappleRange>,
-    mut rings: Query<(&mut BorderColor, &mut Visibility), With<GrappleRing>>,
-) {
-    let now = sim.view_now;
-    let p = &sim.pilot.player;
-    let ready = p.may_grapple(&sim.settings);
-    let was = range.shown;
-    range.shown = ready && range.queued;
-    range.queued = sim.pilot.grapple_in_range(&sim.settings, now, &mut map.0);
-    if range.shown != was {
-        range.since = now;
-        if range.shown {
-            range.in_time = now;
-        } else {
-            range.out_time = now;
-        }
-    }
-    let k = ((now - range.since) / RING_EASE).clamp(0.0, 1.0);
-    let k = if range.shown { k } else { 1.0 - k };
-    let out = Color::srgba(1.0, 1.0, 1.0, if ready { 0.55 } else { 0.2 });
-    let color = out.mix(&Color::srgb(0.25, 0.66, 1.0), k);
-    for (mut border, mut vis) in &mut rings {
-        *vis = if visible.0 && rui.is_none() { Visibility::Inherited } else { Visibility::Hidden };
-        *border = BorderColor::all(color);
-    }
 }
 
 /// Everything the HUD reads.
@@ -172,7 +100,7 @@ pub fn hud_text(h: &HudView) -> String {
     };
     let mut s = String::new();
     let _ = writeln!(s, "speed {speed:.0} u/s  {:.1} km/h   vz {:.0}", speed * KMH_PER_UPS, v[2]);
-    let _ = writeln!(s, "{place}   {}  {}  {}   grapple power {:.0}", on(p.player.sliding, "slide"), on(p.player.sprinting, "sprint"), on(p.player.ducked(), "duck"), p.player.suit_grapple_power);
+    let _ = writeln!(s, "{place}   {}  {}  {}", on(p.player.sliding, "slide"), on(p.player.sprinting, "sprint"), on(p.player.ducked(), "duck"));
     let _ = writeln!(s, "fov {:.0}  sens {:.1}  fov-scale {:.3}  wheel {wheel}", h.pose.0.fov, cfg.sens, cfg.fov_scale);
     let _ = writeln!(s, "fps {:.0}  ft {:.2} ms  cmd {}  spot {}", fps.fps, fps.frame_ms, h.builder.next_number - 1, h.spots.spot().name);
     let _ = write!(s, "present {}  adapter {}", h.display.present, h.display.adapter);

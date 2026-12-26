@@ -15,7 +15,6 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
-use lurch::sim::cue::Cue;
 use lurch::sim::math::V3;
 use lurch::sound::{Mixer, Sfx, Surfaces};
 
@@ -43,11 +42,6 @@ pub const CONTROLLERS: [(&CStr, f32); 8] = [
 ];
 /// Instances kept per sound name, so a loop can be stopped.
 const KEPT: usize = 4;
-
-/// The host plays the footsteps itself (the Minecraft host, its own block's), so the shell
-/// leaves the footstep cues silent.
-#[derive(Resource, Clone, Copy, Debug, Default)]
-pub struct HostSteps;
 
 #[derive(Resource)]
 struct Opening(Mutex<Receiver<Result<Miles, String>>>);
@@ -161,7 +155,7 @@ fn forward_up(a: V3) -> (V3, V3) {
 }
 
 #[allow(clippy::too_many_arguments)] // Bevy's system parameters
-fn play(mut audio: ResMut<Audio>, data: Option<Res<Data>>, steps: Res<FrameCues>, eye: Res<EyePose>, vm: Option<ResMut<VmEvents>>, mut map: ResMut<Map>, mut menu: MessageReader<MenuSound>, (attacks, host_steps, cfg): (Res<MeleeAttacks>, Option<Res<HostSteps>>, Res<Config>)) {
+fn play(mut audio: ResMut<Audio>, data: Option<Res<Data>>, steps: Res<FrameCues>, eye: Res<EyePose>, vm: Option<ResMut<VmEvents>>, mut map: ResMut<Map>, mut menu: MessageReader<MenuSound>, (attacks, cfg): (Res<MeleeAttacks>, Res<Config>)) {
     let audio = &mut *audio;
     if audio.sfx.is_none() {
         let Some(data) = data else { return };
@@ -182,9 +176,6 @@ fn play(mut audio: ResMut<Audio>, data: Option<Res<Data>>, steps: Res<FrameCues>
     let mut out = Out { miles: &audio.miles, playing: &mut audio.playing, retype: cfg.heirloom.map(|h| (legend.as_str(), h.owner)) };
     for step in &steps.0 {
         for cue in &step.cues {
-            if host_steps.is_some() && matches!(cue, Cue::Footstep { .. }) {
-                continue;
-            }
             sfx.cue(cue, step.sound.origin, &mut map.0, &DefaultSurface, &mut out);
         }
         sfx.after_move(&step.sound, &mut map.0, &DefaultSurface, &mut out);

@@ -1,0 +1,22 @@
+name Superglide tap strafe
+tier 4 Expert
+about Superglide off the ledge, then tap strafe round it before the lurch window closes.
+yard ledge
+goal turn
+turn 500
+
+do superglide
+
+step Swap forward for left
+  hold left
+  due after 0.03
+  within 0.1
+  airborne
+
+step Scroll forward taps, turning left
+  hold left
+  tap forward x6
+  due after 0.035
+  within 0.25
+  look 90
+  airborne

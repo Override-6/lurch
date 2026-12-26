@@ -107,6 +107,26 @@ pub const HEIRLOOMS: &[Heirloom] = &[
         flesh_impact: "Victim_ButterflyKnife_Impact_1p_vs_3p",
         wall_impact: "Generic_ButterflyKnife_Impact_1p_vs_3p",
     },
+    Heirloom {
+        name: "flatline",
+        weapon: "mp_weapon_vinson",
+        viewmodel: "mdl/weapons/vinson/ptpov_vinson.rmdl",
+        rig: "animrig/weapons/vinson/ptpov_vinson.rrig",
+        pak: "common.rpak",
+        owner: "wraith",
+        flesh_impact: "",
+        wall_impact: "",
+    },
+    Heirloom {
+        name: "peacekeeper",
+        weapon: "mp_weapon_energy_shotgun",
+        viewmodel: "mdl/weapons/peacekeeper/ptpov_peacekeeper.rmdl",
+        rig: "animrig/weapons/peacekeeper/ptpov_peacekeeper.rrig",
+        pak: "common.rpak",
+        owner: "wraith",
+        flesh_impact: "",
+        wall_impact: "",
+    },
 ];
 
 /// What the viewmodel and the player's sounds are read from: the legend's player settings, the
@@ -206,6 +226,17 @@ pub fn loadout(install: &Path, legend: &str, heirloom: Option<&Heirloom>) -> Res
     };
     let pak = other.as_ref().unwrap_or(&common);
     let mut weapon = model::load(pak, install, vm).map_err(|e| format!("{vm}: {e}"))?;
+    if heirloom.is_some() {
+        let parts = weapon.studio.bodyparts();
+        let chosen: HashMap<String, usize> = (1..=16)
+            .filter_map(|n| {
+                let name = weapon_script.get(&format!("bodygroup{n}_name"))?;
+                let set = weapon_script.get(&format!("bodygroup{n}_set"))?.parse().ok()?;
+                Some((name.to_string(), set))
+            })
+            .collect();
+        weapon.meshes.retain(|m| m.model == parts.get(m.part).and_then(|n| chosen.get(n)).copied().unwrap_or(0));
+    }
     let (mut weapon_textures, mut weapon_constants) = (Vec::new(), Vec::new());
     if let Some(h) = heirloom {
         if !weapon.rigs.iter().any(|r| r.name.eq_ignore_ascii_case(h.rig)) {
@@ -221,34 +252,4 @@ pub fn loadout(install: &Path, legend: &str, heirloom: Option<&Heirloom>) -> Res
     let arms_textures = mesh_textures(&common, &common, install, &arms);
     let arms_constants = mesh_constants(&common, &arms);
     Ok(Loadout { legend, character, weapon_script, weapon, weapon_textures, weapon_constants, arms, arms_textures, arms_constants })
-}
-
-/// The grapple hook entity's model (CGrappleHook, `0x9d7250`).
-pub const GRAPPLE_HOOK: &str = "mdl/weapons/projectiles/projectile_grapple_hook_anchor_bolt.rmdl";
-/// The rope's material (`0x6be7e0`).
-pub const GRAPPLE_ROPE: &str = "cable/grapple";
-
-/// What the grapple is drawn with: the hook's model and its meshes' textures, and the rope
-/// material's textures in its shader's order. The hook is in `common.rpak`; its material and
-/// the rope's are in `common_early.rpak`.
-pub struct Grapple {
-    pub hook: model::Model,
-    pub hook_textures: Vec<Vec<Option<texture::Texture>>>,
-    pub rope: Vec<Option<texture::Texture>>,
-}
-
-pub fn grapple(install: &Path) -> Result<Grapple, String> {
-    let inst = Install::open(install).map_err(|e| e.to_string())?;
-    let common = inst.pak("common.rpak").map_err(|e| e.to_string())?;
-    let early = inst.pak("common_early.rpak").map_err(|e| e.to_string())?;
-    let paks = [&common, &early];
-    let hook = model::load(&common, install, GRAPPLE_HOOK).map_err(|e| format!("{GRAPPLE_HOOK}: {e}"))?;
-    let textures = |material: u64| -> Vec<Option<texture::Texture>> {
-        let Some((pak, guids)) = paks.iter().find_map(|p| Some((*p, texture::material(p, p, material).ok()?))) else { return Vec::new() };
-        guids.into_iter().map(|g| texture::load(pak, install, g).ok()).collect()
-    };
-    let slots = hook.studio.textures();
-    let hook_textures = hook.meshes.iter().map(|m| slots.get(hook.studio.skin(m.material) as usize).map(|&(_, g)| textures(g)).unwrap_or_default()).collect();
-    let rope = early.find(b"matl", 0x18, GRAPPLE_ROPE).map(|a| textures(a.guid)).ok_or(format!("{GRAPPLE_ROPE} not in common_early.rpak"))?;
-    Ok(Grapple { hook, hook_textures, rope })
 }

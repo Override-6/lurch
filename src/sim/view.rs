@@ -465,60 +465,6 @@ impl Player {
         w * strength * (1.0 - k2) * r
     }
 
-    /// How far the view rolls toward the grapple's rope (`0x6851f0`), seen from `eye` along
-    /// `angles`: the rope's last point off the view leans the view to bring it overhead,
-    /// weighted in by its distance and by how far off the view it is, by up to
-    /// `grapple_rollMax`. The view roll takes it in place of the zipline's while the grapple
-    /// is out (`0x85ffc0`).
-    pub fn grapple_roll_target(&self, s: &Settings, eye: V3, angles: V3) -> f32 {
-        let g = &s.grapple;
-        let (max, strength) = (g.roll_max, g.roll_strength);
-        if !(0.0 < max && 0.0 < strength) || self.grapple_count <= 0 {
-            return 0.0;
-        }
-        let p = self.grapple_points[(self.grapple_count - 1) as usize];
-        let v = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
-        let d2 = v[1] * v[1] + v[0] * v[0] + v[2] * v[2];
-        if !(g.roll_distance_min * g.roll_distance_min <= d2) {
-            return 0.0;
-        }
-        let d = d2.sqrt();
-        let near = remap_clamped(d, g.roll_distance_min, g.roll_distance_max);
-        if !(0.0 < near) {
-            return 0.0;
-        }
-        let inv = 1.0 / d;
-        let (f, _, up) = angle_vectors(angles);
-        let k = v[1] * f[1] + v[0] * f[0] + v[2] * f[2];
-        let lat = [v[0] - f[0] * k, v[1] - f[1] * k, v[2] - f[2] * k];
-        let lat2 = lat[1] * lat[1] + lat[0] * lat[0] + lat[2] * lat[2];
-        if !(0.0 < lat2) {
-            return 0.0;
-        }
-        let clamp1 = |c: f32| if c <= -1.0 { -1.0 } else if 1.0 <= c { 1.0 } else { c };
-        let off = clamp1(inv * v[1] * f[1] + inv * v[0] * f[0] + inv * v[2] * f[2]).acos() * 57.295_776;
-        if !(g.roll_view_angle_min <= off) {
-            return 0.0;
-        }
-        let w = remap_clamped(off, g.roll_view_angle_min, g.roll_view_angle_max);
-        if !(0.0 < w) {
-            return 0.0;
-        }
-        let li = 1.0 / lat2.sqrt();
-        let n = [lat[0] * li, lat[1] * li, lat[2] * li];
-        let mut a2 = clamp1(up[1] * n[1] + up[0] * n[0] + up[2] * n[2]).acos();
-        let k2 = (a2 - 1.570_796_4) / 1.570_796_4;
-        let k2 = if k2 <= 0.0 { 0.0 } else if 1.0 <= k2 { 1.0 } else { k2 };
-        let side = (up[1] * n[2] - up[2] * n[1]) * f[0] + (up[2] * n[0] - up[0] * n[2]) * f[1] + (up[0] * n[1] - up[1] * n[0]) * f[2];
-        if side < 0.0 {
-            a2 *= -1.0;
-        }
-        let r = (a2 * 57.295_776) % 360.0;
-        let r = if 180.0 < r { r - 360.0 } else if r < -180.0 { r + 360.0 } else { r };
-        let r = if r <= -max { -max } else if max <= r { max } else { r };
-        near * strength * w * (1.0 - k2) * r
-    }
-
     /// The view setup's zipline roll: a critically damped spring toward `target`.
     pub fn zipline_roll_frame(&mut self, target: f32, frametime: f32) {
         let (c, v) = (self.zipline_roll, self.zipline_roll_vel);
@@ -740,14 +686,4 @@ fn yaw_basis(f: V3) -> (V3, V3) {
     let l = ((u[1] * u[1] + u[0] * u[0]) + u[2] * u[2]).sqrt();
     let inv = 1.0 / if l > TINY { l } else { TINY };
     ([-r[0], -r[1], -r[2]], [inv * u[0], inv * u[1], inv * u[2]])
-}
-
-/// RemapValClamped onto 0..1 (`0x427190`): `x` from `lo`..`hi`, a step at `hi` when they meet.
-fn remap_clamped(x: f32, lo: f32, hi: f32) -> f32 {
-    if lo == hi {
-        return if 0.0 <= x - hi { 1.0 } else { 0.0 };
-    }
-    let w = (x - lo) / (hi - lo);
-    let w = if w <= 0.0 { 0.0 } else if 1.0 <= w { 1.0 } else { w };
-    (1.0 - 0.0) * w + 0.0
 }

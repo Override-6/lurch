@@ -1,0 +1,27 @@
+# The first hop of the neo strafe, four lurches in a hook. Players disagree on the exact keys:
+# change them here, and every lesson with a neo strafe in it follows. The wait before the last one
+# is what gives the loop its width.
+
+step Left
+  hold left
+  due after 0.05
+  within 0.07
+  airborne
+
+step Left + forward
+  hold left forward
+  due after 0.04
+  within 0.07
+  airborne
+
+step Left + forward + right
+  hold left forward right
+  due after 0.05
+  within 0.07
+  airborne
+
+step Back + right
+  hold back right
+  due after 0.14
+  within 0.07
+  airborne

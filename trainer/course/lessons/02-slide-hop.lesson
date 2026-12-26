@@ -1,0 +1,16 @@
+name Slide hop
+tier 1 Basics
+about Keep crouch held in the air and jump again on touching the floor, hop after hop. Hops bleed speed down to the sprint; a late one costs more.
+yard flat
+goal travel
+laps 5
+
+do slide-jump
+
+loop
+
+step Hop on landing
+  hold forward crouch
+  tap jump
+  due landed
+  within 0.1

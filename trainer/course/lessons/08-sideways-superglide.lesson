@@ -1,0 +1,29 @@
+name Sideways superglide
+tier 3 Advanced
+about The mantle finishes on its own: swap forward for left halfway through the pull (0.2 s in: any sooner stalls it) and the superglide leaves to the side, faster than straight on.
+yard ledge
+goal speed
+
+do run-up
+
+step Jump at the ledge
+  hold forward
+  tap jump
+  due along 330
+  within 0.15
+
+step Swap forward for left
+  hold left
+  due after 0.45
+  within 0.12
+
+step Jump at the end of the mantle
+  hold left
+  tap jump
+  due glide window
+  within 0.03
+
+step Crouch one frame later
+  hold left crouch
+  due next frame
+  within 0.004

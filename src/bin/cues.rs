@@ -13,7 +13,7 @@ use lurch::anim::viewmodel::{Viewmodel, WeaponTimes};
 use lurch::anim::{NoAnims, PlayerEvent};
 use lurch::sim::cue::Cue;
 use lurch::sim::math::V3;
-use lurch::sound::{GrappleSounds, Mixer, Phases, PlayerSounds, Sfx, Surfaces};
+use lurch::sound::{Mixer, Phases, PlayerSounds, Sfx, Surfaces};
 
 const ARENA_FLOOR: f32 = -2688.0;
 
@@ -53,14 +53,6 @@ fn main() {
             finish: "sound_freefall_finish_1p".into(),
         },
         slide_prefix: "<sound_slide_prefix>".into(),
-        grapple: GrappleSounds {
-            fire: "sound_grapple_fire_1p".into(),
-            retract: "sound_grapple_retract_1p".into(),
-            reset: "sound_grapple_reset_1p".into(),
-            traverse: "sound_grapple_traverse_1p".into(),
-            reel_in_target: "sound_grapple_reel_in_target_1p".into(),
-            swing: "sound_grapple_swing_1p".into(),
-        },
     };
     let mut fists = None;
     if let Some(dir) = install {

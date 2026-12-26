@@ -1,7 +1,7 @@
 //! RUI ("Respawn UI") elements: `ui` assets (version 39) in `ui.rpak`, with the image atlases
 //! (`uimg` version 10) and the colour palette (`datatable/colorpalette_table`) their code draws
 //! with. An element's logic is a function of the same name in `ui.dll` (`crate::rui`); what
-//! each block below is, and the code that reads it, is in `docs/ui.md`.
+//! each block below is, and the code that reads it, is in `docs/ui-elements.md`.
 
 use std::collections::HashMap;
 use std::io;

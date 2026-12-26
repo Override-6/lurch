@@ -1,0 +1,7 @@
+name Superglide
+tier 3 Advanced
+about At the very end of a mantle press jump, and crouch exactly one frame later. The higher the fps, the shorter that frame.
+yard ledge
+goal speed
+
+do superglide

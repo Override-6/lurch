@@ -25,18 +25,6 @@ pub struct PlayerSounds {
     pub freefall: Phases,
     /// `sound_slide_prefix`: the slide loop is `<prefix>.<start|bump|stop>.<surface>_1p`.
     pub slide_prefix: String,
-    /// `sound_grapple_*_1p`.
-    pub grapple: GrappleSounds,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct GrappleSounds {
-    pub fire: String,
-    pub retract: String,
-    pub reset: String,
-    pub traverse: String,
-    pub reel_in_target: String,
-    pub swing: String,
 }
 
 impl PlayerSounds {
@@ -51,14 +39,6 @@ impl PlayerSounds {
             slide_boost: get("sound_jumpjet_slide_start_1p"),
             freefall: Phases { start: get("sound_freefall_start_1p"), body: get("sound_freefall_body_1p"), finish: get("sound_freefall_finish_1p") },
             slide_prefix: get("sound_slide_prefix"),
-            grapple: GrappleSounds {
-                fire: get("sound_grapple_fire_1p"),
-                retract: get("sound_grapple_retract_1p"),
-                reset: get("sound_grapple_reset_1p"),
-                traverse: get("sound_grapple_traverse_1p"),
-                reel_in_target: get("sound_grapple_reel_in_target_1p"),
-                swing: get("sound_grapple_swing_1p"),
-            },
         }
     }
 }
@@ -135,12 +115,6 @@ const ZIPLINE_ATTACH: &str = "player_zipline_attach";
 const ZIPLINE_LOOP: &str = "player_zipline_loop";
 const ZIPLINE_DETACH: &str = "player_zipline_detach";
 
-/// What the impact effects `grapple` and `grapple_extract` play for the local player's hook on
-/// a `default` surface (the impact table the game loads at run time; every surface here is
-/// `default`).
-const GRAPPLE_IMPACT: &str = "Default.Grapple.Impact_1P_vs_3P";
-const GRAPPLE_EXTRACT: &str = "Default.Grapple.Extract_1P_vs_3P";
-
 /// What the local player's blow sounds like on a body (`flesh`) or anything else. The fists'
 /// impact table `melee_human` is loaded at run time and not read: these are the game's sound
 /// events of its names, flesh's and the `default` surface's, and an heirloom's own.
@@ -194,28 +168,7 @@ impl Sfx {
                 mixer.stop(ZIPLINE_LOOP);
                 Some(ZIPLINE_DETACH.to_string())
             }
-            Cue::GrappleFire => Some(self.sounds.grapple.fire.clone()),
-            Cue::GrappleCatch { at: p } => {
-                mixer.stop(&self.sounds.grapple.retract);
-                mixer.play(GRAPPLE_IMPACT, p);
-                None
-            }
-            Cue::GrapplePull => Some(self.sounds.grapple.traverse.clone()),
-            Cue::GrappleDetach { extract } => {
-                if let Some(p) = extract {
-                    mixer.play(GRAPPLE_EXTRACT, p);
-                }
-                let g = &self.sounds.grapple;
-                for n in [&g.traverse, &g.swing, &g.reel_in_target] {
-                    mixer.stop(n);
-                }
-                Some(g.retract.clone())
-            }
-            Cue::GrappleReset => {
-                mixer.stop(&self.sounds.grapple.retract);
-                Some(self.sounds.grapple.reset.clone())
-            }
-            Cue::Land { .. } | Cue::SprintEnd | Cue::GrappleAnim(_) => None,
+            Cue::Land { .. } | Cue::SprintEnd => None,
         };
         if let Some(n) = name.filter(|n| !n.is_empty()) {
             mixer.play(&n, at);

@@ -8,10 +8,10 @@ use bevy::window::{PrimaryWindow, WindowFocused};
 use lurch::sim::input::Keys;
 use lurch::sim::setup::{command_seed, UserCmd};
 
-use crate::binds::{Action, Held, Input, Wheel};
+use crate::binds::{by_letter, Action, Held, Input, Wheel};
 use crate::look::Look;
 use crate::sim::Sim;
-use crate::{common, config, Config, DevMenu, Frame, FrameIndex, HudVisible, KeyTrap, LookReset, MenuOpen, Paused, Respawn};
+use crate::{common, config, Config, DevMenu, Frame, FrameIndex, HudVisible, KeyTrap, LookReset, MenuOpen, Paused, Respawn, Watching};
 
 /// The retail `usercmd_frametime_min`/`_max` ConVars. The oracle's own clamp lives in
 /// R5Reloaded's SDK, outside the image (docs/oracle.md), and these bound every recording.
@@ -33,11 +33,13 @@ pub struct CmdBuilder {
     pub next_number: u32,
     /// The last command made, which the pilot has run by the time the next is made.
     pub last: UserCmd,
+    /// The mouse button pressed this frame went to a button on the screen, not to the game.
+    pub clicked: bool,
 }
 
 impl CmdBuilder {
     pub fn new(sens: f32) -> Self {
-        CmdBuilder { keys: Keys::default(), held: Held::default(), look: Look::new(sens), wheel: Wheel::default(), next_number: 1, last: UserCmd::default() }
+        CmdBuilder { keys: Keys::default(), held: Held::default(), look: Look::new(sens), wheel: Wheel::default(), next_number: 1, last: UserCmd::default(), clicked: false }
     }
 
     pub fn release_all(&mut self) {
@@ -65,6 +67,60 @@ pub struct CmdLog(pub Vec<(u64, UserCmd)>);
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ScriptFrametime(pub f32);
 
+/// How simulation time runs against real time. At full speed a command lasts its rendered
+/// frame, as in the game; slowed, commands keep the capped frame's length and come less often,
+/// since a longer command moves the player differently.
+#[derive(Resource, Clone, Debug)]
+pub struct Pace {
+    pub scale: f32,
+    /// A slowed command's length.
+    pub frametime: f32,
+    /// Time stands still whatever the scale.
+    pub hold: bool,
+    /// Single commands asked for while time stands still.
+    pub steps: u32,
+    /// Commands are only handed over in `diverted`: nothing moves.
+    pub divert: bool,
+    pub diverted: Vec<UserCmd>,
+    owed: f32,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Pace { scale: 1.0, frametime: 1.0 / 144.0, hold: false, steps: 0, divert: false, diverted: Vec::new(), owed: 0.0 }
+    }
+}
+
+impl Pace {
+    pub fn slowed(&self) -> bool {
+        self.hold || self.scale < 1.0
+    }
+
+    /// How far time is from the last command to the next, from 0 to 1.
+    pub fn between(&self) -> f32 {
+        (self.owed / self.frametime).clamp(0.0, 1.0)
+    }
+
+    /// The lengths of the commands this frame of `dt` real seconds makes.
+    pub fn take(&mut self, dt: f32) -> Vec<f32> {
+        if self.steps > 0 {
+            self.steps -= 1;
+            return vec![self.frametime];
+        }
+        if self.hold {
+            return Vec::new();
+        }
+        if !self.slowed() {
+            self.owed = 0.0;
+            return vec![dt];
+        }
+        self.owed += dt * self.scale;
+        let n = (self.owed / self.frametime) as usize;
+        self.owed -= n as f32 * self.frametime;
+        vec![self.frametime; n.min(16)]
+    }
+}
+
 pub struct CmdPlugin;
 
 impl Plugin for CmdPlugin {
@@ -74,9 +130,9 @@ impl Plugin for CmdPlugin {
         app.insert_resource(CmdBuilder::new(cfg.sens))
             .init_resource::<CmdQueue>()
             .add_systems(PreUpdate, (look_settings, read_input).chain().in_set(Frame::Read))
-            .add_systems(Update, (apply_look_reset, make_cmd).chain().in_set(Frame::Make));
+            .add_systems(Update, (apply_look_reset, make_cmd.run_if(resource_equals(Watching(false)))).chain().in_set(Frame::Make));
         if !cfg.scripted {
-            app.add_systems(PreUpdate, pause_input.in_set(Frame::Pause));
+            app.add_systems(PreUpdate, pause_input.run_if(not(resource_exists::<crate::trainer::Trainer>)).in_set(Frame::Pause));
         }
     }
 }
@@ -95,9 +151,9 @@ pub fn pause_input(
     mut b: ResMut<CmdBuilder>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     trap: Res<KeyTrap>,
-    dev: Res<DevMenu>,
+    (dev, watching): (Res<DevMenu>, Res<Watching>),
 ) {
-    let lost = focus.read().fold(false, |lost, f| lost | !f.focused);
+    let lost = focus.read().fold(false, |lost, f| lost | !f.focused) && !watching.0;
     if keys.just_pressed(KeyCode::Escape) && !trap.0 {
         menu.toggle();
         paused.set_if_neq(Paused(menu.0.is_some()));
@@ -122,19 +178,22 @@ fn read_input(
     mut buttons: MessageReader<MouseButtonInput>,
     mut wheel: MessageReader<MouseWheel>,
     mut lost: MessageReader<KeyboardFocusLost>,
-    motion: Res<AccumulatedMouseMotion>,
-    cfg: Res<Config>,
+    (motion, mouse, watching): (Res<AccumulatedMouseMotion>, Res<ButtonInput<MouseButton>>, Res<Watching>),
+    mut cfg: ResMut<Config>,
     paused: Res<Paused>,
     mut b: ResMut<CmdBuilder>,
     mut respawn: MessageWriter<Respawn>,
     mut hud: ResMut<HudVisible>,
+    mut inspect: Option<ResMut<crate::viewmodel::InspectRequest>>,
 ) {
     let ours = |window: Entity| !cfg.scripted || window == Entity::PLACEHOLDER;
     let mut actions = Vec::new();
     for k in keys.read().filter(|k| ours(k.window) && !k.repeat) {
-        actions.extend(on_input(&mut b, &cfg, paused.0, Input::Key(k.key_code), k.state));
+        let code = if cfg.letters { by_letter(k) } else { k.key_code };
+        actions.extend(on_input(&mut b, &cfg, paused.0, Input::Key(code), k.state));
     }
-    for m in buttons.read().filter(|m| ours(m.window)) {
+    let clicked = std::mem::take(&mut b.clicked);
+    for m in buttons.read().filter(|m| ours(m.window) && !watching.0 && !(clicked && m.state.is_pressed())) {
         actions.extend(on_input(&mut b, &cfg, paused.0, Input::Mouse(m.button), m.state));
     }
     for w in wheel.read().filter(|w| ours(w.window)) {
@@ -147,7 +206,8 @@ fn read_input(
     if lost.read().count() > 0 && !cfg.scripted {
         b.release_all();
     }
-    if !paused.0 {
+    let orbits = !watching.0 || mouse.pressed(MouseButton::Left);
+    if !paused.0 && orbits {
         b.look.apply(motion.delta.x, motion.delta.y);
     }
     for action in actions {
@@ -156,6 +216,17 @@ fn read_input(
             Action::PrevSpot => drop(respawn.write(Respawn::Spot(-1))),
             Action::NextSpot => drop(respawn.write(Respawn::Spot(1))),
             Action::ToggleHud => hud.0 = !hud.0,
+            Action::Slot(name) => {
+                let h = lurch::assets::HEIRLOOMS.iter().find(|h| h.name == name);
+                if h.is_some() && h != cfg.heirloom {
+                    cfg.heirloom = h;
+                }
+            }
+            Action::Inspect => {
+                if let Some(i) = inspect.as_deref_mut() {
+                    i.0 = true;
+                }
+            }
             Action::Bits(_) | Action::Ping | Action::Ultimate | Action::DevMenu => {}
         }
     }
@@ -195,7 +266,10 @@ fn apply_look_reset(mut resets: MessageReader<LookReset>, mut b: ResMut<CmdBuild
 }
 
 #[allow(clippy::too_many_arguments)]
-fn make_cmd(time: Res<Time<Real>>, script: Option<Res<ScriptFrametime>>, paused: Res<Paused>, frame: Res<FrameIndex>, cfg: Res<Config>, sim: Option<Res<Sim>>, mut b: ResMut<CmdBuilder>, mut queue: ResMut<CmdQueue>, log: Option<ResMut<CmdLog>>) {
+pub(crate) fn make_cmd(time: Res<Time<Real>>, script: Option<Res<ScriptFrametime>>, paused: Res<Paused>, frame: Res<FrameIndex>, cfg: Res<Config>, sim: Option<Res<Sim>>, mut b: ResMut<CmdBuilder>, mut queue: ResMut<CmdQueue>, mut log: Option<ResMut<CmdLog>>, gun: Option<Res<crate::gun::Gun>>, mut pace: Option<ResMut<Pace>>) {
+    if let Some(p) = pace.as_deref_mut() {
+        p.diverted.clear();
+    }
     if paused.0 || time.delta().is_zero() {
         return;
     }
@@ -203,14 +277,23 @@ fn make_cmd(time: Res<Time<Real>>, script: Option<Res<ScriptFrametime>>, paused:
         Some(f) => f.0,
         None => clamp_frametime(time.delta_secs_f64()),
     };
-    let n = b.next_number;
-    b.next_number += 1;
-    let mut cmd = UserCmd { command_number: n, angles: b.look.angles(), frametime, random_seed: command_seed(n), ..default() };
-    let last = b.last;
-    b.keys.fill(&mut cmd, sim.as_ref().filter(|_| cfg.autosprint).map(|s| (&s.pilot.player, &last)));
-    b.last = cmd;
-    if let Some(mut log) = log {
-        log.0.push((frame.0, cmd));
+    let lengths = pace.as_deref_mut().map_or_else(|| vec![frametime], |p| p.take(frametime));
+    for frametime in lengths {
+        let n = b.next_number;
+        b.next_number += 1;
+        let mut cmd = UserCmd { command_number: n, angles: b.look.angles(), frametime, random_seed: command_seed(n), ..default() };
+        let last = b.last;
+        b.keys.fill(&mut cmd, sim.as_ref().filter(|_| cfg.autosprint).map(|s| (&s.pilot.player, &last)));
+        if gun.as_ref().is_some_and(|g| g.stops_sprint(cmd.buttons)) {
+            cmd.buttons &= !(lurch::sim::buttons::IN_SPEED | lurch::sim::buttons::IN_SPEED_PRESSED);
+        }
+        b.last = cmd;
+        if let Some(log) = log.as_deref_mut() {
+            log.0.push((frame.0, cmd));
+        }
+        match pace.as_deref_mut().filter(|p| p.divert) {
+            Some(p) => p.diverted.push(cmd),
+            None => queue.0.push_back(cmd),
+        }
     }
-    queue.0.push_back(cmd);
 }

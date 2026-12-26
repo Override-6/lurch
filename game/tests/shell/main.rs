@@ -1,9 +1,10 @@
 mod blur;
 mod convar;
 mod convert;
-mod cooldown;
+mod glide;
 mod input;
 mod play;
 mod render;
 mod script;
 mod sim;
+mod trainer;

@@ -1,0 +1,25 @@
+name Ras strafe
+tier 3 Advanced
+about Straight back the way you came without turning the view: left, back, then stacked back taps.
+yard flat
+goal turn
+
+do neutral-slide-jump
+
+step Left
+  hold left
+  due after 0.035
+  within 0.08
+  airborne
+
+step Left + back
+  hold left back
+  due after 0.035
+  within 0.08
+  airborne
+
+step Back taps
+  tap back x4
+  due after 0.035
+  within 0.12
+  airborne

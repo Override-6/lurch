@@ -100,7 +100,7 @@ fn tap(app: &mut App, k: KeyCode) {
 }
 
 #[test]
-fn r_respawns_at_the_current_spot() {
+fn p_respawns_at_the_current_spot() {
     let mut app = super::sim::sim_app(Config::default());
     app.update();
     super::input::down(&mut app, KeyCode::KeyW);
@@ -111,7 +111,7 @@ fn r_respawns_at_the_current_spot() {
     app.update();
     let spot = app.world().resource::<lurch_game::sim::Spots>().spot().origin;
     assert!(app.world().resource::<lurch_game::sim::Sim>().pilot.origin[0] > spot[0] + 50.0);
-    tap(&mut app, KeyCode::KeyR);
+    tap(&mut app, KeyCode::KeyP);
     let p = app.world().resource::<lurch_game::sim::Sim>().pilot.origin;
     assert!((0..3).all(|i| (p[i] - spot[i]).abs() < 0.1), "{p:?} vs {spot:?}");
     assert_eq!(spot_name(&app), "wall 48");
@@ -189,4 +189,17 @@ fn the_binary_runs_a_script_headless_and_refuses_bad_input() {
         let out = Command::new(exe).args(bad).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{bad:?}");
     }
+}
+
+#[test]
+fn what_draws_the_game_is_told_and_a_processor_is_called_one() {
+    use bevy::render::settings::Backends;
+    use lurch_game::view::DisplayInfo;
+    let told = |name, backend, cpu| DisplayInfo::new(name, backend, cpu).words();
+    assert_eq!(told("NVIDIA GeForce RTX 4060", Backends::VULKAN, false), "Vulkan on the graphics card (GPU): NVIDIA GeForce RTX 4060");
+    let intel = DisplayInfo::new("ANGLE (Intel, Mesa Intel(R) Graphics (RPL-P), OpenGL 4.6)", Backends::GL, false);
+    assert_eq!((intel.adapter.as_str(), intel.software), ("Mesa Intel(R) Graphics (RPL-P)", false));
+    assert!(DisplayInfo::new("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", Backends::GL, false).software);
+    assert_eq!(told("", Backends::BROWSER_WEBGPU, false), "WebGPU on the graphics card (GPU)");
+    assert!(DisplayInfo::new("llvmpipe (LLVM 15.0.7, 256 bits)", Backends::VULKAN, true).software);
 }

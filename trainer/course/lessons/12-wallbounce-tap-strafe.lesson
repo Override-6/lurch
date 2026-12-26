@@ -1,0 +1,16 @@
+name Wallbounce tap strafe
+tier 4 Expert
+about Bounce off the wall, then bend the bounce with forward taps. A wall jump opens a new lurch window.
+yard wall
+goal turn
+turn 500
+
+do wallbounce
+
+step Scroll forward taps, turning left
+  hold left
+  tap forward x6
+  due after 0.05
+  within 0.3
+  look 90
+  airborne

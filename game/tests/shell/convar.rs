@@ -36,7 +36,7 @@ fn convars_take_values_as_the_engine_does() {
 fn settings_files_read_and_write_as_the_game_writes_them() {
     let mut c = ConVars::default();
     c.exec("bind_US_standard \"w\" \"+forward\" 0\r\nbind_held_US_standard \"g\" \"+strafe\" 0\r\nname \"x\"\r\nmouse_sensitivity \"1.685000\"\r\n", true);
-    c.exec("cl_fovScale \"1.55\"\r\nbind_US_standard \"q\" \"+offhand1\" 0\r\n", false);
+    c.exec("cl_fovScale \"1.55\"\r\nbind_US_standard \"q\" \"+use\" 0\r\n", false);
     let settings = c.file(FCVAR_ARCHIVE);
     assert!(settings.starts_with("bind_held_US_standard \"g\" \"+strafe\" 0\r\nbind_US_standard \"w\" \"+forward\" 0\r\nchroma_enable \"1\"\r\n"), "{settings}");
     assert!(settings.contains("\r\nmouse_sensitivity \"1.685000\"\r\n"));
@@ -83,11 +83,11 @@ fn the_first_run_takes_the_games_settings() {
 /// movement binds replace lurch's, which keeps its own actions.
 #[test]
 fn saved_settings_drive_the_shell_unless_the_command_line_says() {
-    use lurch::sim::buttons::{IN_DUCK, IN_FORWARD, IN_OFFHAND1, IN_SPEED};
+    use lurch::sim::buttons::{IN_DUCK, IN_FORWARD, IN_SPEED, IN_USE};
     use lurch_game::binds::{Action, Input};
     use lurch_game::Config;
     let mut c = ConVars::default();
-    c.exec("bind_US_standard \"w\" \"+forward\" 0\r\nbind_US_standard \"MOUSE4\" \"+offhand1\" 1\r\nbind_US_standard \"LSHIFT\" \"+speed\" 0\r\nbind_US_standard \"r\" \"+reload\" 0\r\nbind_US_standard \"MWHEELUP\" \"+duck\" 1\r\nbind_held_US_standard \"q\" \"+jump\" 0\r\nmouse_sensitivity \"1.685000\"\r\nm_invert_pitch \"1\"\r\n", true);
+    c.exec("bind_US_standard \"w\" \"+forward\" 0\r\nbind_US_standard \"MOUSE4\" \"+use\" 1\r\nbind_US_standard \"LSHIFT\" \"+speed\" 0\r\nbind_US_standard \"r\" \"+reload\" 0\r\nbind_US_standard \"MWHEELUP\" \"+duck\" 1\r\nbind_held_US_standard \"q\" \"+jump\" 0\r\nmouse_sensitivity \"1.685000\"\r\nm_invert_pitch \"1\"\r\n", true);
     c.exec("player_setting_autosprint \"1\"\r\ncl_fovScale \"1.55\"\r\nsound_volume_sfx \"0.5\"\r\n", false);
     let mut cfg = Config { cli: vec!["--fov-scale".into()], ..Config::default() };
     c.apply(&mut cfg);
@@ -95,9 +95,10 @@ fn saved_settings_drive_the_shell_unless_the_command_line_says() {
     assert_eq!(cfg.volumes, [1.0, 1.0, 1.0, 1.0, 1.0, 0.5]);
     let b = &cfg.binds;
     assert_eq!(b.get(Input::Key(KeyCode::KeyW)), Some(Action::Bits(IN_FORWARD)));
-    assert_eq!(b.get(Input::Mouse(MouseButton::Back)), Some(Action::Bits(IN_OFFHAND1)));
+    assert_eq!(b.get(Input::Mouse(MouseButton::Back)), Some(Action::Bits(IN_USE)));
     assert_eq!(b.get(Input::Key(KeyCode::ShiftLeft)), Some(Action::Bits(IN_SPEED)));
-    assert_eq!(b.get(Input::Key(KeyCode::KeyR)), Some(Action::Respawn));
+    assert_eq!(b.get(Input::Key(KeyCode::KeyR)), Some(Action::Bits(lurch_game::gun::IN_RELOAD)));
+    assert_eq!(b.get(Input::Key(KeyCode::KeyP)), Some(Action::Respawn));
     assert_eq!(b.get(Input::Key(KeyCode::Space)), None);
     assert_eq!(b.get(Input::Key(KeyCode::KeyQ)), None);
     assert_eq!((cfg.wheel_up, cfg.wheel_down), (Some(IN_DUCK), None));

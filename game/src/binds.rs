@@ -1,3 +1,4 @@
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::MouseScrollUnit;
 use bevy::prelude::*;
 use lurch::sim::buttons::*;
@@ -16,6 +17,10 @@ pub enum Action {
     /// Does nothing in lurch, which models no ultimate: bound so the ultimate's panel shows
     /// its key.
     Ultimate,
+    /// Plays the weapon's inspect.
+    Inspect,
+    /// Holds the heirloom or gun of this name from `lurch::assets::HEIRLOOMS`.
+    Slot(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,8 +45,15 @@ impl Default for Binds {
             (Key(KeyCode::KeyC), Action::Bits(IN_TOGGLE_DUCK)),
             (Key(KeyCode::ShiftLeft), Action::Bits(IN_SPEED)),
             (Key(KeyCode::KeyE), Action::Bits(IN_USE)),
-            (Key(KeyCode::KeyQ), Action::Bits(IN_OFFHAND1)),
-            (Key(KeyCode::KeyR), Action::Respawn),
+            (Key(KeyCode::KeyP), Action::Respawn),
+            (Key(KeyCode::KeyR), Action::Bits(crate::gun::IN_RELOAD)),
+            (Mouse(MouseButton::Right), Action::Bits(crate::gun::IN_ZOOM)),
+            (Key(KeyCode::KeyX), Action::Inspect),
+            (Key(KeyCode::Digit1), Action::Slot("flatline")),
+            (Key(KeyCode::Digit2), Action::Slot("peacekeeper")),
+            (Key(KeyCode::Digit3), Action::Slot("wraith_kunai")),
+            (Key(KeyCode::Tab), Action::Slot("flatline")),
+            (Key(KeyCode::CapsLock), Action::Slot("peacekeeper")),
             (Key(KeyCode::BracketLeft), Action::PrevSpot),
             (Key(KeyCode::BracketRight), Action::NextSpot),
             (Key(KeyCode::F1), Action::ToggleHud),
@@ -92,6 +104,7 @@ fn command(action: Action) -> Option<&'static str> {
         Action::Bits(bits) => bits,
         Action::Ping => return Some("+ping"),
         Action::Ultimate => return Some("+offhand4"),
+        Action::Inspect => return Some("weapon_inspect"),
         _ => return None,
     };
     Some(match bits {
@@ -104,13 +117,14 @@ fn command(action: Action) -> Option<&'static str> {
         IN_TOGGLE_DUCK => "+toggle_duck",
         IN_SPEED => "+speed",
         IN_USE => "+use; +use_long",
-        IN_OFFHAND1 => "+offhand1",
         IN_ATTACK => "+attack",
+        crate::gun::IN_ZOOM => "+zoom",
+        crate::gun::IN_RELOAD => "+reload",
         _ => return None,
     })
 }
 
-use lurch::vgui::keybinds::KEY_NAMES;
+use lurch::keys::KEY_NAMES;
 
 const MWHEELUP: u16 = 0x71;
 const MWHEELDOWN: u16 = 0x72;
@@ -128,10 +142,12 @@ fn action(command: &str) -> Option<Action> {
             "+toggle_duck" => Action::Bits(IN_TOGGLE_DUCK),
             "+speed" => Action::Bits(IN_SPEED),
             "+use" => Action::Bits(IN_USE),
-            "+offhand1" => Action::Bits(IN_OFFHAND1),
             "+attack" => Action::Bits(IN_ATTACK),
+            "+zoom" => Action::Bits(crate::gun::IN_ZOOM),
+            "+reload" => Action::Bits(crate::gun::IN_RELOAD),
             "+ping" => Action::Ping,
             "+offhand4" => Action::Ultimate,
+            "weapon_inspect" | "+weapon_inspect" => Action::Inspect,
             _ => return None,
         })
     })
@@ -152,7 +168,7 @@ impl Binds {
                 MWHEELUP => up = if let Action::Bits(b) = a { Some(b) } else { None },
                 MWHEELDOWN => down = if let Action::Bits(b) = a { Some(b) } else { None },
                 _ => {
-                    if let Some(input) = input(code) {
+                    if let Some(input) = input_of(code) {
                         binds.set(input, a);
                     }
                 }
@@ -163,7 +179,7 @@ impl Binds {
 }
 
 /// The input of a key code, but the wheel's.
-fn input(code: u16) -> Option<Input> {
+pub fn input_of(code: u16) -> Option<Input> {
     let key = |k: &KeyCode| button_code(Input::Key(*k)) == Some(code);
     KEYS.iter().find(|k| key(k)).map(|&k| Input::Key(k)).or_else(|| MOUSE.iter().find(|&&(c, _)| c == code).map(|&(_, b)| Input::Mouse(b)))
 }
@@ -185,6 +201,16 @@ const KEYS: [KeyCode; 103] = {
         F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
     ]
 };
+
+/// The key that types the letter `k` typed on a QWERTY keyboard, whatever the layout: a remote
+/// screen sends the letters pressed there, which a French layout has in other places.
+pub fn by_letter(k: &KeyboardInput) -> KeyCode {
+    let Key::Character(c) = &k.logical_key else { return k.key_code };
+    match c.as_bytes() {
+        [c] if c.is_ascii_alphabetic() => KEYS[10 + usize::from(c.to_ascii_lowercase() - b'a')],
+        _ => k.key_code,
+    }
+}
 
 /// An input's code in the game's key list (`ButtonCode_t`: the line of
 /// `scripts/keys_keyboard.rson` that names it).

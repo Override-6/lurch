@@ -11,7 +11,7 @@ use crate::Config;
 pub const USAGE: &str = "usage: lurch-game [--spot NAME] [--shot FRAME:PATH] [--script PATH [--frametime SECS] [--headless]]
                   [--sens F] [--fov-scale F] [--fps-max N] [--vsync] [--no-shadows] [--size WxH]
                   [--wheel-down A] [--wheel-up A] [--wheel-mode event|notch] [--frame-latency N] [--pipelined] [--autosprint]
-                  [--r5r INSTALL] [--legend NAME] [--heirloom H]
+                  [--r5r INSTALL] [--legend NAME] [--heirloom H] [--easy-glide] [--letters]
   A is forward, jump, duck or none. --fps-max is 1 to 350, or 0 for no cap: above 350 fps each
   command still counts 1/350 s, so movement runs fast. INSTALL is an R5Reloaded install folder
   (the one holding r5apex.exe), asked for on the first run; NAME is a legend (wraith, bangalore, ...); H is none or wraith_kunai.";
@@ -26,7 +26,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Config, String> {
         let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
             "--spot" => cfg.spot = value()?,
-            "--shot" => cfg.shot = Some(shot(&value()?)?),
+            "--shot" => cfg.shot = Some(shot("--shot", &value()?)?),
             "--script" => {
                 let path = value()?;
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("--script {path}: {e}"))?;
@@ -35,6 +35,10 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Config, String> {
             }
             "--frametime" => frametime = Some(parse_frametime(&value()?)?),
             "--headless" => cfg.headless = true,
+            "--letters" => cfg.letters = true,
+            "--easy-glide" => cfg.easy_glide = true,
+            "--classic" => cfg.classic = true,
+            "--open" => cfg.open = Some(value()?),
             "--sens" => cfg.sens = positive(&flag, &value()?)?,
             "--fov-scale" => cfg.fov_scale = positive(&flag, &value()?)?,
             "--fps-max" => {
@@ -91,11 +95,11 @@ pub fn file_args(text: &str) -> Vec<String> {
     out
 }
 
-fn shot(v: &str) -> Result<(u64, PathBuf), String> {
-    let (frame, path) = v.split_once(':').ok_or_else(|| format!("--shot wants FRAME:PATH, got {v}"))?;
-    let frame = frame.parse().map_err(|_| format!("--shot frame is not a number: {frame}"))?;
+fn shot(flag: &str, v: &str) -> Result<(u64, PathBuf), String> {
+    let (frame, path) = v.split_once(':').ok_or_else(|| format!("{flag} wants FRAME:PATH, got {v}"))?;
+    let frame = frame.parse().map_err(|_| format!("{flag} frame is not a number: {frame}"))?;
     if path.is_empty() {
-        return Err("--shot needs a path".into());
+        return Err(format!("{flag} needs a path"));
     }
     Ok((frame, PathBuf::from(path)))
 }

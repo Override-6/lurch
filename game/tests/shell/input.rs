@@ -345,7 +345,7 @@ fn command_fields_frametime_and_seed() {
 fn respawn_and_spot_keys_write_respawn() {
     let mut a = ready();
     let mut cursor = a.world().resource::<Messages<Respawn>>().get_cursor_current();
-    for (k, want) in [(KeyCode::KeyR, Respawn::Spot(0)), (KeyCode::BracketLeft, Respawn::Spot(-1)), (KeyCode::BracketRight, Respawn::Spot(1))] {
+    for (k, want) in [(KeyCode::KeyP, Respawn::Spot(0)), (KeyCode::BracketLeft, Respawn::Spot(-1)), (KeyCode::BracketRight, Respawn::Spot(1))] {
         down(&mut a, k);
         up(&mut a, k);
         a.update();
@@ -372,4 +372,18 @@ fn a_wheel_bound_to_none_does_nothing() {
     assert_eq!((c.buttons, c.forward), (0, 0.0));
     wheel(&mut a, MouseScrollUnit::Line, 1.0);
     assert_ne!(step(&mut a).unwrap().buttons & IN_JUMP, 0);
+}
+
+/// With `--letters` the letter typed counts, also as a capital, and without it the key's place.
+#[test]
+fn letters_are_read_by_what_they_type_if_asked() {
+    use lurch::sim::buttons::{IN_FORWARD, IN_MOVELEFT};
+    use lurch_game::binds::{by_letter, Binds, Action, Input};
+    // Where a French layout has them.
+    for (code, typed, bits) in [(KeyCode::KeyZ, "w", IN_FORWARD), (KeyCode::KeyZ, "W", IN_FORWARD), (KeyCode::KeyQ, "a", IN_MOVELEFT)] {
+        let k = KeyboardInput { key_code: code, logical_key: Key::Character(typed.into()), state: ButtonState::Pressed, text: None, repeat: false, window: Entity::PLACEHOLDER };
+        assert_eq!(Binds::default().get(Input::Key(by_letter(&k))), Some(Action::Bits(bits)));
+    }
+    let k = KeyboardInput { key_code: KeyCode::Digit1, logical_key: Key::Character("&".into()), state: ButtonState::Pressed, text: None, repeat: false, window: Entity::PLACEHOLDER };
+    assert_eq!(by_letter(&k), KeyCode::Digit1);
 }

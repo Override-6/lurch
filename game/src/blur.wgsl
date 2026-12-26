@@ -1,4 +1,4 @@
-// The screen blur's pixel shaders (`blur.rs`), ported from their disassembly (`docs/ui.md`):
+// The screen blur's pixel shaders (`blur.rs`), ported from their disassembly (`docs/ui-elements.md`):
 // `downsample_ps40`, four bilinear taps a texel from the middle of each 4 × 4 block, and
 // `blurfilter_ps40`, a centre tap and packs of taps either side along one axis, each tap
 // mirrored back into the texture's inner half texel.

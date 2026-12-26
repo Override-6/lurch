@@ -1,0 +1,25 @@
+name Superjump
+tier 4 Expert
+about Grab the zipline from the floor and jump twice at once: off the rope, then again on coyote time.
+yard zipline
+goal height
+
+do run-up
+
+step Use the zipline
+  hold forward
+  tap use
+  due along 330
+  within 0.2
+
+step Jump off the rope
+  hold forward
+  tap jump
+  due on zipline
+  within 0.08
+
+step Jump again
+  hold forward
+  tap jump
+  due after 0.012
+  within 0.08

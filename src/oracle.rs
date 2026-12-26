@@ -5,13 +5,15 @@
 use crate::ltr::{f32_at, u32_at, vec3_at, Record};
 use crate::sim::math::{len2, sub, V3};
 use crate::sim::climb::Climb;
-use crate::sim::grapple;
 use crate::sim::jump::{Lurch, Skip};
 use crate::sim::cue::Probe;
 use crate::sim::mantle::Mantle;
 use crate::sim::zipline::{self, Zipline};
 use crate::sim::view::{Kick, Spring, ViewTuning};
 use crate::sim::{Globals, HullQuery, MoveData, Player, Settings, Stance, Trace, Tracer};
+
+mod fields;
+pub use fields::*;
 
 const STANCE_BLOCK: usize = 0x78;
 const STANCE_STRIDE: usize = 0x68;
@@ -107,7 +109,6 @@ pub const MANTLE_CONVARS: Mantle = Mantle {
     cooldown: 0.25,
     traversal_cooldown: 0.5,
     hand_required_width: 6.0,
-    grapple_auto_mantle: 0.25,
     gun_enable_height: 33.0,
 };
 
@@ -233,56 +234,6 @@ pub fn settings(blob: &[u8]) -> Settings {
             roll_view_angle_min: f32_at(blob, 0xc5c),
             roll_view_angle_max: f32_at(blob, 0xc60),
             context_action_can_use: byte(blob, 0xe1c) != 0,
-        },
-        grapple: grapple::Tuning {
-            swing: byte(blob, 0xe18) != 0,
-            swing_type: u32_at(blob, 0xa90) as i32,
-            swing_gravity: f32_at(blob, 0xa94),
-            swing_hold_time: f32_at(blob, 0xa98),
-            swing_sticky: byte(blob, 0xe19) != 0,
-            attach_vertical_boost: f32_at(blob, 0xac0),
-            detach_vertical_boost: f32_at(blob, 0xac4),
-            detach_vertical_max_speed: f32_at(blob, 0xac8),
-            detach_gravity_time: f32_at(blob, 0xad0),
-            detach_gravity_scale: f32_at(blob, 0xad4),
-            detach_gravity_speed: f32_at(blob, 0xad8),
-            detach_length_min: f32_at(blob, 0xadc),
-            detach_length_max: f32_at(blob, 0xae0),
-            detach_away_speed: f32_at(blob, 0xae4),
-            gravity_frac_min: f32_at(blob, 0xae8),
-            gravity_frac_max: f32_at(blob, 0xaec),
-            detach_speed_loss: f32_at(blob, 0xaf0),
-            detach_speed_loss_min: f32_at(blob, 0xaf4),
-            detach_low_speed_threshold: f32_at(blob, 0xaf8),
-            detach_low_speed_time: f32_at(blob, 0xb04),
-            detach_low_speed_wall_time: f32_at(blob, 0xb08),
-            detach_low_speed_ground_time: f32_at(blob, 0xb0c),
-            detach_low_speed_swing_time: f32_at(blob, 0xb14),
-            impact_vertical_boost: f32_at(blob, 0xb18),
-            impact_vertical_max_speed: f32_at(blob, 0xb1c),
-            speed_ramp_min: f32_at(blob, 0xb20),
-            speed_ramp_max: f32_at(blob, 0xb24),
-            speed_ramp_time: f32_at(blob, 0xb28),
-            swinging_speed_ramp_min: f32_at(blob, 0xb2c),
-            swinging_speed_ramp_max: f32_at(blob, 0xb30),
-            swinging_speed_ramp_time: f32_at(blob, 0xb34),
-            accel: f32_at(blob, 0xb38),
-            decel: f32_at(blob, 0xb3c),
-            air_speed_max: f32_at(blob, 0xb48),
-            air_accel: f32_at(blob, 0xb4c),
-            detach_on_grapple: byte(blob, 0xe14) != 0,
-            detach_on_grapple_debounce_time: f32_at(blob, 0xa88),
-            last_zipline_cooldown: f32_at(blob, 0xb50),
-            roll_max: f32_at(blob, 0xaac),
-            roll_strength: f32_at(blob, 0xaa8),
-            roll_distance_min: f32_at(blob, 0xab8),
-            roll_distance_max: f32_at(blob, 0xabc),
-            roll_view_angle_min: f32_at(blob, 0xab0),
-            roll_view_angle_max: f32_at(blob, 0xab4),
-            power_regen_delay: f32_at(blob, 0xb40),
-            power_regen_rate: f32_at(blob, 0xb44),
-            human: (u32_at(blob, 0x7a8).wrapping_sub(1) & !2) != 0,
-            weapon: grapple::WEAPON,
         },
         sv_gravity: SV_GRAVITY,
         sv_maxvelocity: SV_MAXVELOCITY,
@@ -441,28 +392,6 @@ pub fn player(p: &[u8]) -> Player {
         sprint_intent_time: f32_at(p, 0x2618),
         view_offset: vec3_at(p, 0xb8),
         step_smoothing: vec3_at(p, 0x2098),
-        grapple_time: f32_at(p, 0x27d0),
-        grapple_hook_vel: vec3_at(p, 0x2778),
-        grapple_points: [vec3_at(p, 0x2784), vec3_at(p, 0x2790), vec3_at(p, 0x279c), vec3_at(p, 0x27a8)],
-        grapple_count: u32_at(p, 0x27b4) as i32,
-        grapple_attached: byte(p, 0x27b8) != 0,
-        grapple_pulling: byte(p, 0x27b9) != 0,
-        grapple_swinging: byte(p, 0x27ba) != 0,
-        grapple_retracting: byte(p, 0x27bb) != 0,
-        grapple_forced: byte(p, 0x27bc) != 0,
-        grapple_touched: byte(p, 0x27bd) != 0,
-        grapple_power_used: f32_at(p, 0x27c0),
-        grapple_fire_time: f32_at(p, 0x27c4),
-        grapple_pull_time: f32_at(p, 0x27c8),
-        grapple_attach_time: f32_at(p, 0x27cc),
-        grapple_fast: byte(p, 0x27dc) != 0,
-        grapple_slow_time: f32_at(p, 0x27e0),
-        grapple_swing_length: f32_at(p, 0x27e4),
-        grapple_swing_hold: f32_at(p, 0x27e8),
-        suit_grapple_power: f32_at(p, 0x1a64),
-        grapple_hook_at: [0.0; 3],
-        grapple_parent: None,
-        grapple_zipline: None,
         mantle_blocked: (u32_at(p, 0x2cac) >> 11) & 1 != 0
             || u64_at(p, 0x2ac8) as i64 > 0
             || matches!(u32_at(p, 0x2a4c), 1 | 3 | 4),
@@ -487,7 +416,6 @@ pub fn player(p: &[u8]) -> Player {
         traversal_gun: u32_at(p, 0x2764) as i32,
         traversal_cycle: f32_at(p, 0x1eb4),
         context_action: u32_at(p, 0x1764) as i32,
-        grappling: byte(p, 0x2800) != 0,
         use_time: f32_at(p, 0x30d0),
         use_retry: byte(p, 0x2ca8) != 0,
         zipline_allowed: byte(p, 0x2994) != 0,
@@ -559,7 +487,6 @@ pub fn move_data(mv: &[u8], command_number: u32) -> MoveData {
         pressed: u32_at(mv, 0x2c),
         view_wish: vec3_at(mv, 0x84),
         random_seed: None,
-        grapple_stash: vec3_at(mv, 0xe4),
         origin: vec3_at(mv, 0x118),
         velocity: vec3_at(mv, 0x124),
     }
@@ -784,247 +711,4 @@ impl crate::sim::mantle::RootMotion for RecordedRoot {
     fn zipline_mount_time(&self) -> Option<f32> {
         self.1
     }
-}
-
-/// Every modelled player field but `ground`, in one list for diffing, carrying and adopting.
-macro_rules! modelled_fields {
-    ($m:ident) => {
-        $m!(flags);
-        $m!(movetype);
-        $m!(up);
-        $m!(surface_friction);
-        $m!(sprinting);
-        $m!(sprint_intent);
-        $m!(sprint_until);
-        $m!(sprint_started_fresh);
-        $m!(traversal_state);
-        $m!(duck_timer);
-        $m!(ducked_in_air);
-        $m!(jump_suppressed);
-        $m!(duck_held);
-        $m!(duck_state);
-        $m!(left_ground_time);
-        $m!(left_ground_up);
-        $m!(jumped_since_ground);
-        $m!(jumped_recently);
-        $m!(last_jump_time);
-        $m!(slide_boost_pending);
-        $m!(slide_start);
-        $m!(slide_boost);
-        $m!(stamina);
-        $m!(sliding);
-        $m!(push);
-        $m!(last_plane);
-        $m!(last_ground_time);
-        $m!(land_time);
-        $m!(land_height);
-        $m!(ground_normal);
-        $m!(ground_plane);
-        $m!(ledge_origin);
-        $m!(step_height);
-        $m!(prev_velocity);
-        $m!(floor_height);
-        $m!(prev_up);
-        $m!(wall_start);
-        $m!(wall_count);
-        $m!(same_wall);
-        $m!(push_away_since);
-        $m!(wall_time);
-        $m!(wall_leave_time);
-        $m!(retry_time);
-        $m!(retry_origin);
-        $m!(retry_normal);
-        $m!(repel_normal);
-        $m!(repel_time);
-        $m!(repel_count);
-        $m!(hanging);
-        $m!(climb_arms);
-        $m!(first_person_anim);
-        $m!(view_entity);
-        $m!(view_entity_lerp_in);
-        $m!(view_entity_lerp_out);
-        $m!(view_entity_flag);
-        $m!(view_entity_blend);
-        $m!(dodge_lock);
-        $m!(dodged);
-        $m!(sprint_tilt);
-        $m!(sprint_tilt_vel);
-        $m!(sprint_tilt_yaw);
-        $m!(punch_angle);
-        $m!(punch_vel);
-        $m!(weapon_punch_angle);
-        $m!(weapon_punch_vel);
-        $m!(fall_velocity);
-        $m!(slide_tilt);
-        $m!(fov_start);
-        $m!(fov_duration);
-        $m!(fov_from);
-        $m!(fov_to);
-        $m!(sprint_start_time);
-        $m!(sprint_start_frac);
-        $m!(sprint_end_time);
-        $m!(sprint_end_frac);
-        $m!(sprint_intent_time);
-        $m!(view_offset);
-        $m!(step_smoothing);
-        $m!(traversal_kind);
-        $m!(traversal_type);
-        $m!(traversal_begin);
-        $m!(traversal_mid);
-        $m!(traversal_end);
-        $m!(traversal_mid_frac);
-        $m!(traversal_forward);
-        $m!(traversal_ref);
-        $m!(traversal_progress);
-        $m!(traversal_start_time);
-        $m!(traversal_release_time);
-        $m!(traversal_blend_time);
-        $m!(traversal_blend_offset);
-        $m!(traversal_jump_time);
-        $m!(traversal_hang);
-        $m!(traversal_backoff);
-        $m!(traversal_push);
-        $m!(traversal_rest);
-        $m!(traversal_gun);
-        $m!(traversal_cycle);
-        $m!(context_action);
-        $m!(grappling);
-        $m!(grapple_time);
-        $m!(grapple_hook_vel);
-        $m!(grapple_points);
-        $m!(grapple_count);
-        $m!(grapple_attached);
-        $m!(grapple_pulling);
-        $m!(grapple_swinging);
-        $m!(grapple_retracting);
-        $m!(grapple_forced);
-        $m!(grapple_touched);
-        $m!(grapple_power_used);
-        $m!(grapple_fire_time);
-        $m!(grapple_pull_time);
-        $m!(grapple_attach_time);
-        $m!(grapple_fast);
-        $m!(grapple_slow_time);
-        $m!(grapple_swing_length);
-        $m!(grapple_swing_hold);
-        $m!(suit_grapple_power);
-        $m!(zipline);
-        $m!(last_zipline);
-        $m!(zipline_detach_time);
-        $m!(zipline_state);
-        $m!(zipline_mount_time);
-        $m!(zipline_mount_alpha);
-        $m!(zipline_start_time);
-        $m!(zipline_end_time);
-        $m!(zipline_from);
-        $m!(zipline_from_velocity);
-        $m!(zipline_target);
-        $m!(zipline_use_point);
-        $m!(zipline_param);
-        $m!(zipline_reverse);
-        $m!(step_time);
-        $m!(step_side);
-        $m!(land_speed);
-        $m!(heavy_land_speed);
-        $m!(melee_push);
-        $m!(lunge_start_offset);
-        $m!(lunge_end_offset);
-        $m!(lunge_start);
-        $m!(lunge_abort);
-        $m!(lunge_flying);
-        $m!(lunge_duration);
-        $m!(lunge_max_time);
-        $m!(lunge_max_end_speed);
-    };
-}
-
-fn unsign_zeros(s: String) -> String {
-    let s = s.replace("-0.0,", "0.0,").replace("-0.0]", "0.0]");
-    if s == "-0.0" { "0.0".to_string() } else { s }
-}
-
-/// Every modelled player field that differs between the simulation and the oracle's result.
-pub fn diff_player(ours: &Player, theirs: &Player) -> Vec<String> {
-    diff_player_as(ours, theirs, |s| s)
-}
-
-/// The same, blind to the sign of zero: what changes between calls when the game restores
-/// networked state.
-pub fn diff_player_values(ours: &Player, theirs: &Player) -> Vec<String> {
-    diff_player_as(ours, theirs, unsign_zeros)
-}
-
-fn diff_player_as(ours: &Player, theirs: &Player, norm: fn(String) -> String) -> Vec<String> {
-    let mut out = Vec::new();
-    macro_rules! field {
-        ($f:ident) => {
-            let (a, b) = (norm(format!("{:?}", ours.$f)), norm(format!("{:?}", theirs.$f)));
-            if a != b {
-                out.push(format!("{} {} want {}", stringify!($f), a, b));
-            }
-        };
-    }
-    modelled_fields!(field);
-    macro_rules! present {
-        ($f:ident) => {
-            if ours.$f.is_some() != theirs.$f.is_some() {
-                out.push(format!("{} {} want {}", stringify!($f), ours.$f.is_some(), theirs.$f.is_some()));
-            }
-        };
-    }
-    present!(ground);
-    present!(surface);
-    present!(step_probe);
-    present!(land_probe);
-    present!(lunge_target);
-    present!(grapple_parent);
-    out
-}
-
-pub fn diff_move(ours: &MoveData, theirs: &MoveData) -> Vec<String> {
-    let mut out = Vec::new();
-    macro_rules! field {
-        ($f:ident) => {
-            let (a, b) = (format!("{:?}", ours.$f), format!("{:?}", theirs.$f));
-            if a != b {
-                out.push(format!("mv.{} {} want {}", stringify!($f), a, b));
-            }
-        };
-    }
-    field!(origin);
-    field!(velocity);
-    field!(oldbuttons);
-    field!(maxspeed);
-    field!(grapple_stash);
-    out
-}
-
-/// `base` with every modelled field taken from `state`: the simulation's own state carried
-/// into a call whose other inputs come from the oracle.
-pub fn with_state(mut base: Player, state: &Player) -> Player {
-    macro_rules! take {
-        ($f:ident) => {
-            base.$f = state.$f;
-        };
-    }
-    modelled_fields!(take);
-    base.ground = state.ground;
-    base.surface = state.surface;
-    base.step_probe = state.step_probe;
-    base.land_probe = state.land_probe;
-    base.lunge_target = state.lunge_target;
-    base.grapple_parent = state.grapple_parent;
-    base
-}
-
-/// Takes the named fields from `theirs`: what the game changed between calls.
-pub fn adopt(ours: &mut Player, theirs: &Player, names: &[&str]) {
-    macro_rules! one {
-        ($f:ident) => {
-            if names.contains(&stringify!($f)) {
-                ours.$f = theirs.$f;
-            }
-        };
-    }
-    modelled_fields!(one);
 }

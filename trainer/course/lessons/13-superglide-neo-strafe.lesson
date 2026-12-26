@@ -1,0 +1,9 @@
+name Superglide neo strafe
+tier 4 Expert
+about The superglide's jump opens a lurch window: hook out of it with the neo strafe chain.
+yard ledge
+goal turn
+
+do superglide
+
+do neo-hook

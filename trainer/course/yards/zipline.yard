@@ -1,0 +1,3 @@
+# A vertical zipline, and a platform to reach from it.
+zipline 400 0  16 680
+block 640 -384 0  1024 384 220

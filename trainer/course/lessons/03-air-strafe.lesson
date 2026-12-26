@@ -1,0 +1,25 @@
+name Air strafe
+tier 1 Basics
+about Swap forward for left before the jump so nothing lurches, then turn left with the key held. The view leads, the run follows. Hop, and curve back the other way.
+yard flat
+goal travel
+turn 110
+laps 4
+
+do side-slide-jump
+
+loop other side
+
+step Turn left, holding left
+  hold left
+  due after 0.3
+  within 0.3
+  look 40
+  airborne
+
+step Hop on landing
+  hold left
+  tap jump
+  due landed
+  within 0.1
+  look 40
