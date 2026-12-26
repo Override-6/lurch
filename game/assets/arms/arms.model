@@ -1,5 +1,6 @@
 # The bones of the arms seen in first person when there is no R5Reloaded install to read the game's
-# from, and what the hands hold, drawn for this project. Nothing here comes from a game.
+# from, and what the hands hold, drawn for this project. No mesh, texture or animation comes from a
+# game; the two guns are shaped after the Flatline and the Peacekeeper.
 #
 # The skin is arms.mesh, made by tools/arms.py out of the realistic woman of Blender Studio's Human
 # Base Meshes v1.4.1 (CC0, https://www.blender.org/download/demo-files/), which also places the bones.
@@ -7,25 +8,18 @@
 # All in cm. This is the right arm held straight ahead, palm down: x to the right (the thumb is on
 # the left), y up, z behind (so ahead is negative). The left arm is its mirror image.
 #
-#   paint NAME red green blue                     a colour, 0 to 1
 #   bone NAME PARENT x y z                        turns around that point; PARENT - for none
-#   item NAME                                     something held in the resting right hand
-#   place x y z TURN                              where its grip, drawn at 0 -2.7 -62, goes in the
-#                                                 hand, and its turn there about y
-#   hold right|left FINGER a b c                  how the hand closes on it: degrees for each joint
-#   hold right|left thumb x y z b c               (the thumb's root turns about x, y and z)
-#   support x y z  x y z                          where the left hand holds it, and that place in
-#                                                 the left hand's own rest, mirrored to a right one
-# tools/grips.py finds place, hold and the second half of support: run it again after a change here.
-#   loft PAINT x|z SIDES                          a piece of it, its rings along x or z
-#   block PAINT x|z                               the same with a square cross-section
-#   ring x y z HALFWIDTH HALFTHICKNESS            its next cross-section, the thickness along y
-
-paint strap  0.50 0.27 0.17
-paint guard  0.34 0.37 0.42
-paint body   0.25 0.28 0.32
-paint steel  0.62 0.66 0.72
-paint grip   0.12 0.12 0.14
+#   item NAME                                     something held in the resting right hand: its
+#                                                 shape is NAME.mesh, made by tools/held.py
+#   place x y z TURN                              where its grip goes in the hand, and its turn
+#                                                 there about y
+#   hold right|left|magazine FINGER a b c         how a hand closes on its grip, under its barrel
+#   hold right|left|magazine thumb x y z b c      or on its magazine: degrees for each joint (the
+#                                                 thumb's root turns about x, y and z)
+#   support x y z  x y z                          where the left hand is under it, from the grip, and
+#   magazine x y z  x y z                         on its magazine; and that place in the left hand's
+#                                                 own rest, mirrored to a right one
+# tools/grips.py finds all of an item's lines.
 
 bone upper   -       0.00 0.00 0.00
 bone fore    upper   0.00 0.00 -28.00
@@ -55,117 +49,43 @@ hold right middle 88 86 16
 hold right ring   88 74 31
 hold right little 88 67 21
 hold right thumb  -0 -14 4 41 10
-loft guard x 8
-ring  6.6 -2.7 -61.2  1.0 0.9
-ring  5.6 -2.7 -61.3  1.35 1.15
-loft grip x 8
-ring  5.6 -2.7 -61.3  1.25 1.05
-ring  2.0 -2.7 -61.7  1.45 1.25
-ring -2.0 -2.7 -62.2  1.4 1.2
-ring -5.6 -2.7 -62.7  1.35 1.1
-loft guard x 6
-ring -5.6 -2.7 -62.7  2.5 0.95
-ring -6.4 -2.7 -62.8  2.6 0.95
-loft steel x 4
-ring -6.4 -2.7 -62.8  1.3 0.42
-ring -7.6 -2.7 -62.9  1.15 0.4
-ring -10.5 -2.7 -63.4 1.5 0.36
-ring -13.5 -2.7 -64.3 1.1 0.26
-ring -16.2 -2.7 -65.5 0.1 0.05
 
 item rifle
-place 0.00 -3.24 -62.00 0
-hold right index  31 42 22
-hold right middle 79 86 32
-hold right ring   71 82 36
-hold right little 57 77 36
-hold right thumb  29 32 55 33 49
-support -7.6 -2.7 -85.0  0.00 -3.76 -61.50
-hold left index  12 75 41
-hold left middle 59 80 31
-hold left ring   68 65 37
-hold left little 77 42 23
-hold left thumb  9 -27 -34 2 34
-block grip x
-ring  5.4 -2.7 -59.6  1.7 1.15
-ring -4.4 -2.7 -62.2  1.9 1.25
-block body z
-ring -6.9 -2.7 -53    2.3 1.55
-ring -7.2 -2.7 -58    2.8 1.7
-ring -7.2 -2.7 -76    2.8 1.7
-ring -7.4 -2.7 -78    2.3 1.6
-block grip z
-ring -5.6 -2.7 -34    3.6 1.3
-ring -5.8 -2.7 -37    3.5 1.4
-ring -6.8 -2.7 -46    2.0 1.2
-ring -7.0 -2.7 -53    1.9 1.2
-block strap x
-ring  6.6 -2.7 -76.4  1.9 1.0
-ring  1.0 -2.7 -73.4  2.1 1.1
-ring -5.0 -2.7 -71.8  2.2 1.15
-block grip z
-ring -7.6 -2.7 -78    1.9 1.75
-ring -7.6 -2.7 -92    1.6 1.5
-loft steel z 8
-ring -7.8 -2.7 -92    0.85 0.85
-ring -7.8 -2.7 -102   0.8 0.8
-loft guard z 8
-ring -7.8 -2.7 -101   1.2 1.2
-ring -7.8 -2.7 -106   1.15 1.15
-block guard z
-ring -10.4 -2.7 -56   0.45 0.7
-ring -10.4 -2.7 -90   0.45 0.7
-block body z
-ring -11.5 -1.55 -59  0.9 0.22
-ring -11.5 -1.55 -61  0.9 0.22
-block body z
-ring -11.5 -3.85 -59  0.9 0.22
-ring -11.5 -3.85 -61  0.9 0.22
-block strap z
-ring -11.4 -2.7 -88   0.8 0.16
-ring -11.4 -2.7 -89   0.8 0.16
+place 0.00 -3.22 -62.00 0
+hold right index  29 46 24
+hold right middle 78 86 33
+hold right ring   77 76 42
+hold right little 61 78 30
+hold right thumb  -9 -27 30 12 18
+support -5.1 0 -23.0  0.00 -4.02 -61.00
+hold left index  15 77 42
+hold left middle 67 68 38
+hold left ring   74 54 29
+hold left little 87 19 10
+hold left thumb  28 -20 1 4 29
+magazine 2.6 0 16.4  0.40 -3.64 -61.00
+hold magazine index  64 85 43
+hold magazine middle 72 83 39
+hold magazine ring   53 80 45
+hold magazine little 27 55 30
+hold magazine thumb  20 -24 -17 6 56
 
 item shotgun
-place 0.00 -3.26 -62.00 0
-hold right index  31 42 22
-hold right middle 79 83 40
-hold right ring   72 80 39
-hold right little 56 76 38
-hold right thumb  -4 -17 42 10 9
-support -5.4 -2.7 -83.0  0.00 -3.78 -61.50
-hold left index  10 72 40
-hold left middle 53 81 30
-hold left ring   65 66 35
-hold left little 73 43 24
-hold left thumb  8 -28 -33 1 34
-block grip x
-ring  5.2 -2.7 -58.6  1.7 1.15
-ring -4.2 -2.7 -61.6  2.0 1.25
-block body z
-ring -6.6 -2.7 -54    2.3 1.7
-ring -6.9 -2.7 -59    2.9 1.9
-ring -6.9 -2.7 -73    2.9 1.9
-ring -7.1 -2.7 -76    2.5 1.8
-block grip z
-ring -4.6 -2.7 -35    3.5 1.4
-ring -5.0 -2.7 -38    3.4 1.5
-ring -6.4 -2.7 -47    2.0 1.3
-ring -6.6 -2.7 -54    2.0 1.3
-block grip z
-ring -5.4 -2.7 -77    1.8 1.9
-ring -5.4 -2.7 -89    1.7 1.8
-loft steel z 10
-ring -8.2 -2.7 -76    1.45 1.45
-ring -8.2 -2.7 -100   1.45 1.45
-loft steel z 8
-ring -5.6 -2.7 -89    0.95 0.95
-ring -5.6 -2.7 -97    0.95 0.95
-loft strap z 10
-ring -8.2 -2.7 -99    1.75 1.75
-ring -8.2 -2.7 -102   1.7 1.7
-block guard z
-ring -10.1 -2.7 -58   0.4 0.6
-ring -10.1 -2.7 -74   0.4 0.6
-block strap z
-ring -11.1 -2.7 -98   1.2 0.16
-ring -11.1 -2.7 -99   1.2 0.16
+place 0.00 -3.16 -62.00 0
+hold right index  17 46 24
+hold right middle 74 90 34
+hold right ring   80 76 40
+hold right little 76 70 38
+hold right thumb  6 -7 40 32 0
+support -4.7 0 -24.0  0.00 -4.04 -61.00
+hold left index  14 74 41
+hold left middle 61 70 33
+hold left ring   71 55 29
+hold left little 83 21 11
+hold left thumb  23 -21 -21 13 43
+magazine -2.4 0 -12.6  0.40 -3.98 -61.00
+hold magazine index  51 78 26
+hold magazine middle 65 77 36
+hold magazine ring   58 66 35
+hold magazine little 31 61 28
+hold magazine thumb  22 -21 -8 13 29

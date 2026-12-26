@@ -296,7 +296,8 @@ Tools run from the repo root:
     tools/cloud-setup.sh  a cloud environment's setup script (docs/setup.md)
     tools/bevy-deps.sh    system packages for building game/ in a cloud session
     tools/arms.py         makes our own arm's skin from a free sculpt, in Blender
-    tools/grips.py        closes our own hands on the knife and the guns, in Blender
+    tools/held.py         models our own knife, rifle and shotgun, in Blender
+    tools/grips.py        closes our own hands on them, in Blender
 
 `rtti.py` with no class names lists the movement-related RTTI names in the image. With
 names, it prints each vtable and its function RVAs. It recovers the image base from the

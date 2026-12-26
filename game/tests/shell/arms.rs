@@ -1,8 +1,9 @@
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
-use lurch_game::ownarms::model::Model;
+use lurch_game::ownarms::gunplay::Gunplay;
+use lurch_game::ownarms::model::{item, Model, Part, PARTS};
 use lurch_game::ownarms::moves::Moves;
-use lurch_game::ownarms::{solve, Reach, MODEL, MOVES, SKIN};
+use lurch_game::ownarms::{solve, Reach, ITEMS, MODEL, MOVES, SKIN};
 
 fn points(m: &Mesh) -> Vec<Vec3> {
     m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|&p| p.into()).collect()
@@ -35,12 +36,46 @@ fn the_arms_are_whole_skins_that_look_outward_and_follow_their_bones() {
         assert!(w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
     assert!(model.arm(&SKIN[..SKIN.len() - 2], false).is_err());
-    for name in ["knife", "rifle", "shotgun"] {
-        let item = model.items.iter().find(|i| i.name == name).expect(name);
-        assert!(volume(&model.item(item)) > 0.0, "{name}");
-        assert_eq!(item.support.is_some(), name != "knife", "{name}");
-        assert_eq!(item.hold.map(|h| h.is_some()), [true, name != "knife"], "{name}");
+}
+
+#[test]
+fn each_thing_held_has_its_parts_and_its_grips() {
+    let model = Model::parse(MODEL).unwrap();
+    for (name, shape) in ITEMS {
+        let gun = name != "knife";
+        let parts = item(shape).unwrap();
+        for part in PARTS {
+            assert_eq!(parts.iter().any(|p| p.0 == part), gun || part == Part::Body, "{name} {part:?}");
+        }
+        for (part, _, m) in parts.iter().filter(|p| !matches!(p.0, Part::Flash | Part::Glow)) {
+            assert!(volume(m) > 0.0, "{name} {part:?}");
+            assert!(points(m).iter().all(|p| p.length() < 0.5), "{name} {part:?}");
+        }
+        let held = model.items.iter().find(|i| i.name == name).expect(name);
+        assert_eq!(held.left.map(|l| l.is_some()), [gun; 2], "{name}");
+        assert_eq!(held.hold.map(|h| h.is_some()), [true, gun, gun], "{name}");
     }
+    assert!(item(&ITEMS[1].1[..100]).is_err());
+}
+
+#[test]
+fn a_reload_takes_the_magazine_out_and_puts_it_back() {
+    let at = |t: f32, empty: bool, lever: bool, part: Part| {
+        let mut p = Gunplay::default().still(lever);
+        p.over(if lever { "gunreload" } else { "gunreloadbehind" }, t, empty);
+        (p.moved(part).transform_point3(Vec3::ZERO).length(), p.grab)
+    };
+    for (empty, lever) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(at(0.0, empty, lever, Part::Magazine), (0.0, 0.0));
+        assert!(at(0.4, empty, lever, Part::Magazine).0 > 0.3);
+        assert!(at(1.0, empty, lever, Part::Magazine).0 < 1e-4 && at(1.0, empty, lever, Part::Slide).0 < 1e-4);
+        // The hand is on it all the while it is out.
+        for k in 0..=200 {
+            let (out, grab) = at(k as f32 / 200.0, empty, lever, Part::Magazine);
+            assert!(out < 2e-3 || grab > 0.99, "{k}: {out} {grab}");
+        }
+    }
+    assert!(at(0.5, true, false, Part::Slide).0 > 0.03, "an empty rifle's bolt waits open");
 }
 
 #[test]
@@ -94,7 +129,7 @@ fn the_hands_leave_the_middle_of_the_view_clear() {
 
 #[test]
 fn a_broken_file_is_refused_with_its_line() {
-    assert!(Model::parse("paint a 1 1 1\nbone b - 0 0 x").err().unwrap().contains("line 2"));
+    assert!(Model::parse("bone a - 0 0 0\nbone b - 0 0 x").err().unwrap().contains("line 2"));
     assert!(Moves::parse("clip idle loop 1 0.1 0.1\nright 0 1 2").err().unwrap().contains("line 2"));
     assert!(Moves::parse("").is_err());
 }

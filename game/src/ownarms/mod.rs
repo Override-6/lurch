@@ -1,5 +1,5 @@
 //! First-person arms of our own, for whoever has no R5Reloaded install to read the game's from:
-//! on the web page, above all. Their shape and their moves are the three files of `assets/arms/`,
+//! on the web page, above all. Their shape and their moves are the files of `assets/arms/`,
 //! which a page fetches from the site and a desktop build carries.
 //!
 //! No fidelity claimed: they follow the same movement as the game's arms (`viewmodel`), at the
@@ -7,6 +7,7 @@
 //! they lie on the ledge itself. A swing is only seen: it does not lunge, since its timing is
 //! not the game's.
 
+pub mod gunplay;
 pub mod model;
 pub mod moves;
 
@@ -29,7 +30,8 @@ use crate::view::{MainCamera, ViewImage};
 use crate::gun::Gun;
 use crate::viewmodel::{spawn_camera, GunRequests, InspectRequest, ViewmodelCamera, DEFAULT_VIEWMODEL_FOV, VIEWMODEL_LAYER};
 use crate::{Config, Frame, Respawn};
-use model::{Curl, Item, Model};
+use gunplay::{left_on, Gunplay, BELOW, MAGAZINE};
+use model::{Curl, Model, Part, Piece};
 use moves::{mix, Hand, Moves, Pace};
 
 const CM: f32 = 0.01;
@@ -61,7 +63,7 @@ impl Plugin for OwnArmsPlugin {
         #[cfg(target_arch = "wasm32")]
         app.init_asset::<Fetched>().init_asset_loader::<FetchedLoader>().add_systems(Startup, ask).add_systems(Update, fetched.run_if(resource_exists::<Asked>).before(Frame::View));
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Startup, |mut commands: Commands| arrive(&mut commands, MODEL, MOVES, SKIN));
+        app.add_systems(Startup, |mut commands: Commands| arrive(&mut commands, [MODEL.as_bytes(), MOVES.as_bytes(), SKIN, ITEMS[0].1, ITEMS[1].1, ITEMS[2].1]));
         app.init_resource::<InspectRequest>().add_systems(
             Update,
             (spawn.run_if(resource_added::<Files>), animate.run_if(resource_exists::<Rig>).in_set(crate::viewmodel::Animate)).chain().in_set(Frame::View),
@@ -74,20 +76,30 @@ pub const MOVES: &str = include_str!("../../assets/arms/arms.moves");
 
 pub const SKIN: &[u8] = include_bytes!("../../assets/arms/arms.mesh");
 
+/// What the hands hold, by the names `arms.model` gives.
+pub const ITEMS: [(&str, &[u8]); 3] = [
+    ("knife", include_bytes!("../../assets/arms/knife.mesh")),
+    ("rifle", include_bytes!("../../assets/arms/rifle.mesh")),
+    ("shotgun", include_bytes!("../../assets/arms/shotgun.mesh")),
+];
+
 /// The files, read, with the right arm and the left.
 #[derive(Resource)]
 struct Files {
     model: Model,
     moves: Moves,
     arms: [Mesh; 2],
+    items: Vec<(&'static str, Vec<Piece>)>,
 }
 
-fn arrive(commands: &mut Commands, model: &str, moves: &str, skin: &[u8]) {
+/// The model, the moves, the arm and the items, in that order.
+fn arrive(commands: &mut Commands, [model, moves, skin, items @ ..]: [&[u8]; 6]) {
     let read = || {
-        let model = Model::parse(model).map_err(|e| format!("arms.model: {e}"))?;
-        let moves = Moves::parse(moves).map_err(|e| format!("arms.moves: {e}"))?;
+        let model = Model::parse(&String::from_utf8_lossy(model)).map_err(|e| format!("arms.model: {e}"))?;
+        let moves = Moves::parse(&String::from_utf8_lossy(moves)).map_err(|e| format!("arms.moves: {e}"))?;
         let arm = |left| model.arm(skin, left).map_err(|e| format!("arms.mesh: {e}"));
-        Ok::<_, String>(Files { arms: [arm(false)?, arm(true)?], model, moves })
+        let items = ITEMS.iter().zip(items).map(|(i, shape)| Ok((i.0, model::item(shape).map_err(|e| format!("{}.mesh: {e}", i.0))?))).collect::<Result<_, String>>()?;
+        Ok::<_, String>(Files { arms: [arm(false)?, arm(true)?], items, model, moves })
     };
     match read() {
         Ok(files) => commands.insert_resource(files),
@@ -123,17 +135,18 @@ impl bevy::asset::AssetLoader for FetchedLoader {
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Resource)]
-struct Asked([Handle<Fetched>; 3]);
+struct Asked([Handle<Fetched>; 6]);
 
 #[cfg(target_arch = "wasm32")]
 fn ask(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.insert_resource(Asked(["arms/arms.model", "arms/arms.moves", "arms/arms.mesh"].map(|p| assets.load(p))));
+    commands.insert_resource(Asked(["arms/arms.model", "arms/arms.moves", "arms/arms.mesh", "arms/knife.mesh", "arms/rifle.mesh", "arms/shotgun.mesh"].map(|p| assets.load(p))));
 }
 
 #[cfg(target_arch = "wasm32")]
 fn fetched(mut commands: Commands, asked: Res<Asked>, files: Res<Assets<Fetched>>) {
-    if let [Some(model), Some(moves), Some(skin)] = [0, 1, 2].map(|i| files.get(&asked.0[i])) {
-        arrive(&mut commands, &String::from_utf8_lossy(&model.0), &String::from_utf8_lossy(&moves.0), &skin.0);
+    let here = asked.0.each_ref().map(|h| files.get(h).map(|f| f.0.as_slice()));
+    if here.iter().all(Option::is_some) {
+        arrive(&mut commands, here.map(Option::unwrap_or_default));
         commands.remove_resource::<Asked>();
     }
 }
@@ -165,13 +178,15 @@ struct Rig {
     held: Option<&'static str>,
     /// A shot throws the gun back.
     kick: Spring,
+    /// What moves on the gun itself.
+    gun: Gunplay,
 }
 
 #[derive(Component)]
 struct ArmPart;
 
 #[derive(Component)]
-struct Held(String);
+struct Held(&'static str, Part);
 
 #[derive(Default)]
 struct Spring {
@@ -217,8 +232,13 @@ fn spawn(
         commands.spawn((drawn(meshes.add(files.arms[left as usize].clone()), &cloth), SkinnedMesh { inverse_bindposes: still.clone(), joints: joints.clone() }));
         joints
     });
-    for i in &files.model.items {
-        commands.spawn((drawn(meshes.add(files.model.item(i)), &steel), Held(i.name.clone())));
+    let paint = materials.add(StandardMaterial { perceptual_roughness: 0.6, reflectance: 0.4, ..default() });
+    let fire = materials.add(StandardMaterial { unlit: true, cull_mode: None, ..default() });
+    for (name, parts) in &files.items {
+        for (part, metal, mesh) in parts {
+            let material = if matches!(part, Part::Flash | Part::Glow) { &fire } else if *metal { &steel } else { &paint };
+            commands.spawn((drawn(meshes.add(mesh.clone()), material), Held(name, *part)));
+        }
     }
     commands.insert_resource(Rig {
         joints,
@@ -237,6 +257,7 @@ fn spawn(
         cuts: 0,
         held: None,
         kick: Spring::default(),
+        gun: Gunplay::default(),
     });
 }
 
@@ -381,17 +402,6 @@ pub fn solve(m: &Model, r: &Reach) -> Vec<Affine3A> {
     out
 }
 
-/// The left hand under a gun, for the right arm's bones, its fingers across to the far side.
-fn on_gun(gun: &Item, hand: &Affine3A, turn: Quat) -> Option<Reach> {
-    let [at, palm] = gun.support?;
-    let own = Transform::default().looking_to(Vec3::new(0.0, 0.8, -0.6), Vec3::X).rotation;
-    // Its own rest is a right hand's, whose wrist is `WRIST` ahead of the shoulder.
-    let palm = own * ((palm + Vec3::Z * WRIST) * Vec3::new(-1.0, 1.0, 1.0));
-    let mut at = hand.transform_point3(gun.placed(at) - palm);
-    at.x = -at.x;
-    Some(Reach { at, turn: mirrored(turn * own), curl: gun.hold[1].unwrap_or(curl(0.7, 0.5)) })
-}
-
 /// A hand flat on the ledge of a mantle, from the eye, as a right hand. The world and the arms are
 /// drawn with different fields of view: `wide` moves the hand to where the ledge is seen.
 fn on_ledge(t: &Traversal, eye: &Transform, left: bool, wide: f32) -> Reach {
@@ -417,7 +427,7 @@ fn animate(
     (tp, free, mut inspect, gun, mut asked): (Option<Res<ThirdPerson>>, Option<Res<FreeCamera>>, ResMut<InspectRequest>, Option<Res<Gun>>, ResMut<GunRequests>),
     mut respawns: MessageReader<Respawn>,
     mut shown: Query<(&mut Visibility, Option<&Held>), With<ArmPart>>,
-    mut items: Query<&mut Transform, With<Held>>,
+    mut items: Query<(&mut Transform, &Held)>,
     mut joints: Query<&mut GlobalTransform, Without<ArmPart>>,
     cams: Query<(&Projection, Has<MainCamera>)>,
 ) {
@@ -432,6 +442,7 @@ fn animate(
         (dt, turned) = (0.0, [0.0; 2]);
         rig.once.retain(|o| o.0.ends_with("draw"));
         rig.kick = Spring::default();
+        rig.gun = Gunplay::default();
         (rig.sway, rig.dip, rig.hold, rig.ledge) = (Spring::default(), Spring::default(), 0.0, None);
     }
 
@@ -465,6 +476,7 @@ fn animate(
     let held = item(&cfg);
     if held != rig.held {
         rig.held = held;
+        rig.gun = Gunplay::default();
         rig.once.clear();
         rig.once.push((if gun.is_some() { "gundraw" } else { "draw" }, 0.0, None));
     }
@@ -477,21 +489,28 @@ fn animate(
         !due
     });
     asked.ads = None;
+    rig.gun.tick(dt);
     for a in moves_asked {
         match a {
-            Activity::VM_PRIMARYATTACK => rig.kick.speed += if held == Some("shotgun") { Vec2::new(1.5, 5.5) } else { Vec2::new(0.55, 0.9) },
+            Activity::VM_PRIMARYATTACK => {
+                rig.once.retain(|o| o.0 != "guninspect");
+                rig.gun.fired();
+                rig.kick.speed += if held == Some("shotgun") { Vec2::new(1.5, 5.5) } else { Vec2::new(0.55, 0.9) };
+            }
             Activity::VM_RELOAD | Activity::VM_RELOADEMPTY => {
                 let long = gun.as_ref().and_then(|g| g.body_state().1).map(|end| (end - sim.view_now).max(0.3));
-                rig.once.push(("gunreload", 0.0, long));
+                rig.once.retain(|o| !matches!(o.0, "guninspect" | "gunreload" | "gunreloadbehind" | "gunlever"));
+                rig.gun.empty = a == Activity::VM_RELOADEMPTY;
+                rig.once.push((if held == Some("shotgun") { "gunreload" } else { "gunreloadbehind" }, 0.0, long));
             }
-            Activity::VM_RECHAMBER => rig.once.push(("gunpump", 0.0, None)),
+            Activity::VM_RECHAMBER => rig.once.push(("gunlever", 0.0, None)),
             _ => {}
         }
     }
     if std::mem::take(&mut inspect.0) {
-        rig.once.retain(|o| o.0 != "inspect");
-        if gun.is_none() {
-            rig.once.push(("inspect", 0.0, None));
+        let name = if gun.is_some() { "guninspect" } else { "inspect" };
+        if !rig.once.iter().any(|o| o.0 == name || o.0.starts_with("gunreload")) {
+            rig.once.push((name, 0.0, None));
         }
     }
 
@@ -541,8 +560,7 @@ fn animate(
     if let (Some(h), Some(c)) = (hands[0], moves.get("gunaim")) {
         hands[0] = c.at(rig.clock / 3.2)[0].map(|to| mix(h, to, aim));
     }
-    let mut left_busy = 0.0f32;
-    let mut left_own = None::<Hand>;
+    let mut play = rig.gun.still(held == Some("shotgun"));
     rig.once.retain_mut(|(name, t, own)| {
         let Some(c) = moves.get(name) else { return false };
         let Pace::Once(long) = c.pace else { return false };
@@ -554,14 +572,12 @@ fn animate(
         }
         let share = smooth(*t / c.fade.0).min(smooth((long - *t) / c.fade.1)) * if mantling.is_some() { 0.0 } else { 1.0 };
         // Aiming, a jump or the next shell does not take the sights off the eye.
-        let share = share * if name.starts_with("gun") && *name != "gunpump" { 1.0 } else { 1.0 - aim };
+        let share = share * if name.starts_with("gun") && *name != "gunlever" { 1.0 } else { 1.0 - aim };
         if gun.is_some() && name.ends_with("jump") {
             return true;
         }
         let new = c.at(*t / long);
-        if gun.is_some() && let Some(l) = new[1] {
-            (left_busy, left_own) = (left_busy.max(share), Some(l));
-        }
+        play.over(name, *t / long, rig.gun.empty);
         for (h, new) in hands.iter_mut().zip(new) {
             if let (Some(a), Some(b)) = (*h, new) {
                 *h = Some(mix(a, b, share));
@@ -595,14 +611,14 @@ fn animate(
     // Both hands are taken: what they hold is put away.
     let away = matches!(on, "mantle" | "climb" | "zipline");
     for (mut v, item) in &mut shown {
-        let off = item.is_some_and(|i| away || Some(i.0.as_str()) != held);
+        let off = item.is_some_and(|i| away || Some(i.0) != held && i.1 != Part::Flash);
         v.set_if_neq(if hidden || off { Visibility::Hidden } else { Visibility::Inherited });
     }
     let holding = held.and_then(|h| files.model.items.iter().find(|i| i.name == h)).filter(|_| !away);
     let mut under = None;
     for (side, hand) in hands.into_iter().enumerate() {
         let left = side == 1;
-        let Some(hand) = hand.or(left_own.filter(|_| left)).or(under.map(|_| [0.0; 8]).filter(|_| left)) else { continue };
+        let Some(hand) = hand.or(under.map(|_| [0.0; 8]).filter(|_| left)) else { continue };
         let mut r = Reach::of(hand);
         let sway = rig.sway.at * Vec2::new(if left { -1.0 } else { 1.0 }, 1.0);
         r.at += Vec3::new(sway.x, sway.y + rig.dip.at.y, 0.0);
@@ -616,10 +632,6 @@ fn animate(
             r.at += Vec3::new(0.0, k.x * 0.35, k.y);
             r.turn = Quat::from_rotation_x(k.x * 2.2 * (1.0 - 0.8 * aim)) * r.turn;
         } else if let Some(g) = under {
-            let mut g: Reach = g;
-            if let Some(own) = left_own {
-                g = g.toward(&Reach::of(own), left_busy);
-            }
             r = r.toward(&g, on_it.clamp(0.0, 1.0));
         }
         if let Some(t) = rig.ledge.filter(|_| rig.hold > 1e-3) {
@@ -636,10 +648,20 @@ fn animate(
             }
         }
         if !left && let Some(b) = files.model.bone("hand") {
-            for mut t in &mut items {
-                *t = Transform::from_matrix(Mat4::from(root.compute_affine() * bones[b]));
+            for (mut t, held) in &mut items {
+                let place = files.model.items.iter().find(|i| i.name == held.0).map_or(Affine3A::IDENTITY, |i| i.place);
+                *t = Transform::from_matrix(Mat4::from(root.compute_affine() * bones[b] * place * play.moved(held.1)));
+                // Never hidden but shrunk to nothing: a browser would stop at the first shot to
+                // prepare its material.
+                if held.1 == Part::Flash && (away || rig.held != Some(held.0) || !rig.gun.flashes()) {
+                    t.scale = Vec3::ZERO;
+                }
             }
-            under = holding.and_then(|i| on_gun(i, &bones[b], r.turn));
+            under = holding.and_then(|i| {
+                let below = left_on(i, BELOW, &Affine3A::IDENTITY, &bones[b], r.turn)?;
+                let beside = left_on(i, MAGAZINE, &play.moved(Part::Magazine), &bones[b], r.turn)?;
+                Some(below.toward(&beside, play.grab))
+            });
         }
     }
 }

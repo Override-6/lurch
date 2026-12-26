@@ -13,8 +13,8 @@ asked to work on the UI takes the first unticked task there.
 ## The web page
 
 `game/web/` builds and runs (README.md, "In a browser"). The arms, the
-knife and the guns are the project's own (`game/src/ownarms/`), three files the page fetches from beside
-it; `tools/arms.py` and `tools/grips.py` make them in Blender. The sounds and the game's own UI are the install's machine code and stay out.
+knife and the guns are the project's own (`game/src/ownarms/`), files the page fetches from beside it;
+`tools/arms.py`, `tools/held.py` and `tools/grips.py` make them in Blender. The sounds and the game's own UI are the install's machine code and stay out.
 
 ## 1. Movement still to port
 

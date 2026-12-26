@@ -72,7 +72,7 @@ files.
 - The lurch crate is Rust stable with std only and gets no dependencies. Bevy 0.19.1,
   pinned exactly, is approved for the game crate in `game/` only, with the features its
   Cargo.toml lists. Tools are POSIX shell and Python stdlib,
-  but for `tools/arms.py` and `tools/grips.py`, which run in Blender 5.2. Ask before adding any other
+  but for `tools/arms.py`, `tools/held.py` and `tools/grips.py`, which run in Blender 5.2. Ask before adding any other
   crate, feature, toolchain or dependency.
 - The page (`game/web/`) is the same shell: `game/src/web.rs` holds what a browser does its own way.
   For it alone, Bevy's `web`, `webgpu` and `webgl2` features, `wasm-bindgen`, `js-sys` and `web-sys`

@@ -5,7 +5,7 @@
 Each item is moved until its handle touches the palm. Then the fingers are bent so that
 their skin lies on it and none goes into it; the thumb is searched for the same way: over the first two
 fingers round a handle, along the side of a gun. The turns are those of `solve` in
-game/src/ownarms/mod.rs. It rewrites the lines `place`, `hold` and `support` of each item.
+game/src/ownarms/mod.rs. It rewrites the lines of each item.
 """
 import re
 import struct
@@ -184,15 +184,12 @@ def words(side, held):
     return "".join(f"hold {side} {f:6} " + " ".join(f"{x:.0f}" for x in a) + "\n" for f, a in held.items())
 
 
-CENTRE = np.array([0.0, -2.7, -62.0])
-
-
 def rewrite(item, lines):
     global text
     a = text.index(f"item {item}\n") + len(f"item {item}\n")
     b = text.find("\nitem ", a)
     b = len(text) if b < 0 else b
-    body = re.sub(r"^(place|hold|support) .*\n", "", text[a:b], flags=re.M)
+    body = re.sub(r"^(place|hold|support|magazine) .*\n", "", text[a:b], flags=re.M)
     text = text[:a] + lines + body + text[b:]
 
 
@@ -206,25 +203,37 @@ held["thumb"] = thumb(knife, held, True)
 rewrite("knife", "place {:.2f} {:.2f} {:.2f} {:.0f}\n".format(*knife.at, -TILT) + words("right", held))
 
 # A gun's own grip already leans; it must stay straight ahead. The left hand comes from below, its
-# fingers across the gun (`on_gun` in mod.rs).
-AHEAD, UP = np.array([0.0, 0.8, -0.6]), np.array([1.0, 0, 0])
-z = -AHEAD
-own = np.array([unit(np.cross(UP, z)), np.cross(z, unit(np.cross(UP, z))), z]).T
-for item, half, fore, at in [("rifle", (1.75, 1.2), (1.75, 1.62), (-7.6, -2.7, -85.0)), ("shotgun", (1.8, 1.2), (1.75, 1.85), (-5.4, -2.7, -83.0))]:
-    grip = Handle([0.3, 0, -61.0], [1.0, 0, 0.26], half, (-4.8, 5.5), True)
+# fingers across the gun, or from the left with its thumb up to the magazine (`left_on` in mod.rs).
+def turned(ahead, up):
+    z = -unit(np.array(ahead, float))
+    x = unit(np.cross(np.array(up, float), z))
+    return np.array([x, np.cross(z, x), z]).T
+
+
+def left(word, side, at, turn, along, half, ends, first):
+    """The left hand on a part of the gun that goes `along` through `at`."""
+    # In the left hand's own rest, mirrored to a right one.
+    bar = Handle([0.4 if side == "magazine" else 0, 0, -61.0], turn.T @ unit(np.array(along, float)) * [-1, 1, 1], half, ends, True)
+    seat(bar)
+    held = close(bar, first)
+    held["thumb"] = thumb(bar, held, False)
+    return "{} {} {} {}  {:.2f} {:.2f} {:.2f}\n".format(word, *at, *bar.at) + words(side, held)
+
+
+BELOW, ASIDE = turned((0, 0.8, -0.6), (1, 0, 0)), turned((0, 0.25, -0.97), (0, -1, 0))
+for item, slope, fore, at, box, mid, lean in [
+    ("rifle", 0.27, (1.95, 1.7), (-5.1, 0, -23.0), (2.35, 1.2), (2.6, 0, 16.4), (-1, 0, 0.2)),
+    ("shotgun", 0.5, (1.95, 1.95), (-4.7, 0, -24.0), (2.4, 1.55), (-2.4, 0, -12.6), (-1, 0, 0.02)),
+]:
+    grip = Handle([0.3, 0, -61.0], [1.0, 0, slope], (1.65, 1.22), (-4.8, 5.8), True)
     seat(grip)
     held = close(grip)
     # On the trigger's side, not round the grip.
-    held["index"] = [min(held["index"][0], 42.0), 42.0, 22.0]
+    held["index"] = [min(held["index"][0], 40.0), 46.0, 24.0]
     held["thumb"] = thumb(grip, held, False)
-    lines = "place {:.2f} {:.2f} {:.2f} 0\n".format(*(grip.at - [0.3, 0, -61.0] + CENTRE * [1, 0, 1])) + words("right", held)
-    # In the left hand's own rest, mirrored to a right one.
-    along = own.T @ np.array([0, 0, -1.0]) * [-1, 1, 1]
-    bar = Handle([0, 0, -61.5], along, (fore[1], fore[0]), (-9, 9), True)
-    seat(bar)
-    held = close(bar, 40.0)
-    held["thumb"] = thumb(bar, held, False)
-    lines += "support {} {} {}  {:.2f} {:.2f} {:.2f}\n".format(*at, *bar.at) + words("left", held)
+    lines = "place 0.00 {:.2f} -62.00 0\n".format(grip.at[1]) + words("right", held)
+    lines += left("support", "left", at, BELOW, (0, 0, -1), (fore[1], fore[0]), (-9, 9), 40.0)
+    lines += left("magazine", "magazine", mid, ASIDE, lean, box, (-5.5, 5.5), 55.0)
     rewrite(item, lines)
 open(folder + "/arms.model", "w").write(text)
-print("\n".join("GRIPS " + l for l in re.findall(r"^(?:item|place|hold|support) .*$", text, re.M)))
+print("\n".join("GRIPS " + l for l in re.findall(r"^(?:item|place|hold|support|magazine) .*$", text, re.M)))
