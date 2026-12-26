@@ -501,8 +501,8 @@ weapons and hands, script callbacks that can veto a use. Ziplines carry a use ma
 
 ## Grapple
 
-Pathfinder's tactical. Ported in `src/sim/grapple.rs`. No recording covers a grapple, so none
-of it is checked against the game yet (`docs/capture.md` lists the takes).
+Pathfinder's tactical. Not in lurch: a port of it was removed, as the trainer has no use for it.
+What the image showed is kept here; names in the second column are that port's.
 
 Pathfinder plays `settings/player/mp/pilot_survival_grapple.rpak`. Of what movement reads it
 differs from the base pilot only in `grapple_attachVerticalBoost` (200; the pilot's 0), so
@@ -742,5 +742,4 @@ filter and sort (ours: the centre inside the four planes and range, nearest firs
 target fallback; the blow's ray length (`0x9da540`), mask and level fallback (ours: `range`,
 Source's `MASK_SHOT`), the grapple auto-melee target; how the attack ends after a miss (the
 script ends it only on a hit; ours ends it when the attack activity has run) and the recovery
-times; the weapon's own start (`0xa3bea0`); freezelook; damage (the Minecraft mod deals its
-own).
+times; the weapon's own start (`0xa3bea0`); freezelook; damage.

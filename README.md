@@ -1,103 +1,126 @@
-# lurch
+# lurch: an Apex Legends movement trainer
 
-An offline practice game for Apex Legends movement. The movement is reimplemented in Rust
-and proven against the game's own code: recorded input replayed through lurch gives the same
-position and velocity, bit for bit, as the real engine. The goal is the full movement tech
-list (strafe accel, air control, lurch and tap strafe, slide and slide hop, superjump, mantle,
-wall climb, superglide, jump grace and multi-jump penalty) and the camera's answer to movement
-(FOV scaling, bob, punch, shake). `docs/roadmap.md` is the order of work.
+Practise the movement of Apex Legends, from the slide jump to the neo strafe, in a small game
+built for nothing else. It shows which key to press and when, times every input, tells you what
+cost you speed, and lets you rewind to see it.
+
+**[Play it in your browser](https://override-6.github.io/lurch/)**, or build it for your computer
+to have Wraith's arms, her kunai and the textures too.
+
+The movement underneath is not an imitation. It is the game's own, reimplemented in Rust and
+checked against recordings of the real engine, position and velocity, bit for bit
+([Fidelity reached](#fidelity-reached)).
+
+## Credits
+
+lurch is the work of **[wranglermz1](https://github.com/wranglermz1)**:
+**[wranglermz1/lurch](https://github.com/wranglermz1/lurch)**. The reverse engineering, the movement
+simulation, the replay gates that prove it, the recordings and the game shell are theirs, and
+this trainer would not exist without them. Their video of it:
 
 [![Watch the video](https://img.youtube.com/vi/ferqeYzkhUE/maxresdefault.jpg)](https://www.youtube.com/watch?v=ferqeYzkhUE)
 
-The purpose is educational: recovering a movement model from a shipped binary, and proving
-the recovery with a differential test.
+This fork adds the trainer (lessons, coach, rewind, key drill), the web page, and the hull swept as a
+capsule. It leaves out the grapple.
 
-## Based on R5Reloaded
-
-lurch is based on [R5Reloaded](https://r5reloaded.com), the community-run Season 3 build of
-Apex Legends, and relies on it for its assets.
-
-- **The reference.** R5Reloaded ships without anti-cheat, so its movement code can be hooked
-  in the running game and called with chosen state. Every number lurch claims is checked
-  against recordings taken that way, from R5Reloaded build 5dba2a2f-02ae8471.
-- **The assets.** The first-person arms and their animations, the heirloom melee weapons,
-  the movement sounds, the test map's props and the game's own HUD and menus are read from
-  your R5Reloaded install each time the game starts (`docs/assets.md`). None of it is in this
-  repository. Without an install, the game runs with a flat-shaded test map and nothing else.
+lurch is based on [R5Reloaded](https://r5reloaded.com), the community-run Season 3 build of Apex
+Legends: the reference every number is checked against, and where the arms, sounds and textures
+are read from, in your own install.
 
 lurch is not affiliated with or endorsed by Electronic Arts, Respawn Entertainment or the
 R5Reloaded team. Apex Legends is a trademark of Electronic Arts.
 
-## What is here
+## What you can practise
 
-- `src/`: the lurch crate. The headless movement simulation and the replay gates that check
-  it against the recordings in `traces/`. Rust stable and std only, no dependencies.
-- `game/`: the game you play. A Bevy shell that drives the simulation one command per frame,
-  with the first-person arms, sound and UI from the install.
-- `minecraft/`: a separate project. Apex movement, the arms and the HUD inside Minecraft,
-  through a Fabric mod and a host process (`minecraft/README.md`). Neither the lurch crate
-  nor the game depends on it.
-- `capture/`, `tools/`, `docs/`: recording the reference, reverse engineering it, and what
-  was recovered.
+| Level | Lessons |
+|---|---|
+| Basics | Slide jump, Slide hop, Air strafe |
+| Core tech | Tap strafe 90, Momentum shift, Wallbounce |
+| Advanced | Superglide, Sideways superglide, Ras strafe, Neo strafe |
+| Expert | Superglide tap strafe, Wallbounce tap strafe, Superglide neo strafe, Superjump, Neo strafe, both sides |
+| Playground | Free run |
 
-## Setup
+- **Three ways to practise.** Step by step: time stops until you press the right key. Timed: every
+  key is graded against an ideal run. Free: move as you like, still measured.
+- **Loops.** The moves you travel or dodge by go on lap after lap until you stop.
+- **Remarks.** Milliseconds lost, keys too early or too late, speed kept or bled.
+- **Rewind.** Up to two minutes, forwards and backwards, in first person, third person or with a
+  free camera, with contacts and trajectory drawn.
+- **Key drill.** The inputs alone, in rhythm, with nobody to steer.
+- **Time and frame rate.** Slow time down to a stop. Cap the frame rate from 30 to 300: as in Apex,
+  it changes the movement.
+- **Your keyboard.** Labels follow its layout, and any key, mouse button or wheel turn can be bound.
 
-### What you need
+A lesson claims no more than what the simulation does: the ideal run is a scripted player in it.
+The neo strafe's keys come from players' descriptions, which disagree; that the loop ends about
+where it began, with the view still, is the simulation's own answer to them.
 
-- Rust stable, 1.95 or later (`rustup`).
-- An R5Reloaded install, for the arms, sound and UI. Build 5dba2a2f-02ae8471 is the one
-  checked; another build loads with a warning, and its RTech paks do not load.
-- Windows to hear sound: it plays through the game's own Miles library, which exists only
-  for Windows. On Linux the game runs silent.
-- On Linux, Bevy's system packages. On Debian or Ubuntu:
+Lessons, the chains they share and their maps are text files. `trainer/course/README.md` says how to
+change them or add your own, in `~/.config/lurch/course/`, without building.
 
-      sudo apt install g++ pkg-config libx11-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
-        libxcursor1 libxrandr2 libxi6 libx11-xcb1 libvulkan1 mesa-vulkan-drivers
+## Play
 
-### Run the tests
+### In a browser
 
-    cargo test --release
+Open the [page](https://override-6.github.io/lurch/). Chrome or Edge in fullscreen is best: there,
+Ctrl + W stays in the game while you crouch and run. To build it yourself:
 
-This replays every recording in `traces/` through the simulation and needs neither the game
-nor an install. The game shell has its own tests: `cd game && cargo test --release`.
+`game/web/build.sh` builds the trainer as a page into `game/target/web`, and `game/web/play.sh`
+serves it on this computer and opens it in Chrome. It needs
+`rustup target add wasm32-unknown-unknown` and the `wasm-bindgen` CLI at the version in
+`game/Cargo.lock`.
 
-### Play
+- It draws on the graphics card: with WebGPU where the browser has it, else with WebGL2.
+  `?draw=webgl2` in the address asks for the second. Chrome leaves WebGPU off on many Linux
+  machines; `play.sh` turns it on, in a profile of its own.
+- Frames are called at the player's FPS cap, not at the screen's refresh, since the movement
+  depends on it. A cap the computer cannot reach runs at what it can; the panel shows both.
+- Settings and best scores are kept in the browser's storage for the page.
+- Not in the page: everything read from the install (arms, heirlooms, textures, sounds, the
+  game's own UI), and lessons of your own.
+
+### On your computer
+
+You need Rust 1.95 or later (`rustup`) and, on Debian or Ubuntu, Bevy's system packages:
+
+    sudo apt install g++ pkg-config libx11-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
+      libxcursor1 libxrandr2 libxi6 libx11-xcb1 libvulkan1 mesa-vulkan-drivers
+
+Then:
 
     cd game
     cargo run --release -- --r5r "C:\Program Files\R5Reloaded\R5R Library\LIVE"
 
-Without `--r5r` the game asks for the install folder (the one holding `r5apex.exe`) on its
-first run and keeps the answer in `lurch.cfg` beside the executable. Other flags (sensitivity,
-FOV scale, fps cap, legend, heirloom, scroll-wheel binds for tap strafing) are listed by
-`lurch-game --help`.
+`--r5r` is the folder of your R5Reloaded install that holds `r5apex.exe`. Without it the game asks
+once, and keeps the answer in `lurch.cfg` beside the executable. With no install it runs all the
+same, without arms, textures and sounds. Build 5dba2a2f-02ae8471 is the one checked; another loads
+with a warning, and its RTech paks do not load. Sound plays through the game's own Miles library, so
+only on Windows.
+
+`lurch-game --help` lists the other flags. `--classic` opens the plain shell on the test map in place
+of the trainer. Settings and best scores are in `~/.config/lurch/trainer.cfg`.
 
 To build the Windows executable on Linux:
 
     rustup target add x86_64-pc-windows-gnu        # needs mingw-w64
     cd game && cargo build --release --target x86_64-pc-windows-gnu
 
-Default keys:
+## Work on it
 
-| Key | Action |
-|---|---|
-| W A S D | move |
-| Space | jump |
-| Left Ctrl, C | crouch (hold), crouch (toggle) |
-| Left Shift | sprint |
-| Q | Pathfinder's grapple |
-| E | use (ziplines) |
-| Left mouse | punch |
-| R | respawn at the current spot |
-| [ and ] | previous and next spot on the test map |
-| F1, F2, Escape | HUD, dev menu, game menu and settings |
+    cargo test --release
 
-### Minecraft
+This replays every recording in `traces/` through the simulation and needs neither the game nor an
+install. `trainer/` and `game/` have their own tests: run the same command in each.
 
-    cd minecraft/host && cargo run --release -- --r5r INSTALL
-    cd minecraft/mod && ./gradlew runClient
+`.github/workflows/web.yml` runs all three on every push and pull request, then, on `main`, builds
+the page and publishes it on GitHub Pages.
 
-Then load a world and press F7. Setup, controls and what is checked are in
-`minecraft/README.md`.
+The code is in three parts:
+
+- `src/`: the movement simulation and the gates that check it. Rust's standard library only.
+- `trainer/`: the trainer without a window. It reaches the outside only through the traits in
+  `trainer/src/ports.rs`.
+- `game/`: the Bevy shell that draws, listens and plays sound, for the desktop and the browser.
 
 ### Reverse engineering and recording
 
@@ -145,13 +168,7 @@ crouch jump, air duck, slide, slide hop, slide jump, mantles (sprinting at a che
 wall, and at the end of a wall climb); and seeded random input (`tools/fuzz.py`). The
 camera's lag behind a step up or ground snap is ported and exact. Out of the mantle
 animation's root motion, only types 3 and 5 are recorded (`src/sim/rootmotion.rs`).
-Ziplines are ported from the image but not recorded, so unverified. So is Pathfinder's
-grapple (`docs/oracle.md`, Grapple): its state is among the fields, so the gates will hold it
-to a grapple recording once there is one. That includes the hook catching a zipline and the
-grab it leads to, the first-person animation state it sets (`+0x2a4c`, a gated field), the
-suit power's refill and the view's roll toward the rope; the grapple's sounds, its arms
-animation, the rope's shape and the crosshair's in-range answer are ported from the image too
-(`docs/feedback.md`, Grapple), none of it recorded.
+Ziplines are ported from the image but not recorded, so unverified.
 
 Melee: the push a punch on the ground gives with no target (`0x826540`) is ported from the
 image, and the shell starts the attack on the attack button with the fists out and plays the
@@ -234,11 +251,13 @@ movement. Deferred, not refused: multiplayer and our own models
                       assets (what an install holds), unzstd
     tests/oracle.rs   the replay gates; tests/frame.rs and tests/testmap.rs the camera
                       and the test map
+    trainer/          the trainer's lessons, coach and rewind, without a shell; its own workspace
+    trainer/course/   the lessons, chains and yards, as data
+    game/web/         the web page: its build, its start and a launcher for Chrome
     game/             the Bevy game shell; its own workspace, root cargo test never builds it
     traces/           recorded oracle traces (lurchtr4); `cargo test` gates on them
     traces/local/     recordings kept off git (none now); gated when present
     traces/pending/   recordings of mechanics not ported yet; `cargo test -- --ignored`
-    minecraft/        the Minecraft passthrough: Fabric mod and lurch-mc host (minecraft/README.md)
     capture/          lurchcap3.dll + inject.exe (guest, mingw), drain and drive (host); `make`
     dumps/            where the oracle image goes (dumps/current.bin, gitignored)
     ref/              HAVM's extracted convar values and datamap offsets, retail build
@@ -248,6 +267,8 @@ movement. Deferred, not refused: multiplayer and our own models
     docs/assets.md    the game's files the shell reads from an install, and how
     docs/camera.md    the camera's answer to movement, recovered; what is ported and gated
     docs/game-shell-plan.md  the Bevy game shell plan (roadmap item 2) and its status
+    docs/game-shell-milestones.md  its milestones, step by step
+    docs/ui-elements.md, docs/ui-menus.md  what is recovered about the HUD and the menus
     docs/ground-truth.md  where the ground truth comes from
     docs/setup.md     where sessions run, and setting up a cloud session
     docs/capture.md   recording on the guest
@@ -289,5 +310,5 @@ from a retail build.
 
 ## License
 
-MIT (`LICENSE`), for lurch's own code and documentation. It does not cover the game's files
-lurch reads from an install.
+MIT (`LICENSE`), for lurch's own code and documentation, copyright its contributors. It does not cover
+the game's files lurch reads from an install.

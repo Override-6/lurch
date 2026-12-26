@@ -10,6 +10,13 @@ The game's own HUD, crosshairs and settings menu, run from the install's RUI ass
 `ui.dll`. Its task list, progress notes and recovered formats are in `docs/ui.md`; a session
 asked to work on the UI takes the first unticked task there.
 
+## The web page
+
+`game/web/` builds and runs (README.md, "In a browser"). Next: let the player pick their own
+R5Reloaded folder, so the page has the arms, the heirlooms and their textures. The asset readers
+seek in files through `std::fs`, which a page has not: they need a port the browser's file
+handles can answer. The sounds and the game's own UI are the install's machine code and stay out.
+
 ## 1. Movement still to port
 
 - **Mantle animation types.** The mantle is ported and exact on its recordings
@@ -29,26 +36,6 @@ asked to work on the UI takes the first unticked task there.
   and chained. Then: the server's rope physics if the recorded rope points move while
   ridden, and the viewmodel's mount sequence length if `+0x29bc` is not `mountZiplineTime`.
   The recordings then also gate where the zipline sounds' callbacks fall.
-- **Grapple.** Pathfinder's tactical is ported from the image (`docs/oracle.md`, Grapple)
-  and bound to Q in the game shell, but never recorded. Record the takes `docs/capture.md`
-  lists, as Pathfinder; each should replay exact call by call and chained, and the takes
-  settle what the image leaves open: whether the anchor checks' velocity changes are really
-  dropped (`0x80c030` copies the velocity at `0x80c352`, before the unwrap and the anchor
-  checks, and writes the copy back to `mv+0x124` at `0x80c4c8`, so the pull's starting
-  impulse never reaches the move and moving away faster than `grapple_detachAwaySpeed` lets
-  go at once; the server's copy does the same: its update `0xb8ceb0` copies the velocity at
-  `0xb90201` and writes it back at `0xb902a3` around `0xf9dcf0`, whose start of the pull
-  `0xf98690` works on the global move data), and when and along what the ability fires
-  (`attackParams.dir`). The reach is measured from the eye every tick (`0x9d57d0`); the
-  grapple data holds no firing point, and playing R5Reloaded did not show a hook reaching
-  past that. Playing it never showed a hook that caught and then let go either, which the
-  image predicts when moving away along the rope faster than 500 as the pull starts: a take
-  doing that would settle it. The hook catching a zipline (`0xa12820`) and the grab it leads to,
-  the camera's grapple roll (`0x6851f0`), the sounds, the arms' grapple animation, the rope
-  (`0x6c0810`) and the crosshair's in-range ring are ported too; a take grappling a zipline
-  and one at a wall would check the first-person animation state and the roll. Not built:
-  the proxy's node table (transitions are found by the sequences' nodes), the RUI asset
-  behind the crosshair (ours is a ring), `P_grapple_sparks`.
 - **Superjump.** On the tech list, not yet recorded.
 - **Climbing slopes.** Every climb recording is on a vertical wall. The ported rules climb
   any surface too steep to stand on (the test map's 46° and 50° ramps, then mantle onto

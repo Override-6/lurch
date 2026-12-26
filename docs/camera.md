@@ -63,7 +63,7 @@ Roll (`0x85ffc0`) adds, for plain movement:
   `ziplineRollStrength` (0.7), at most `ziplineRollMax` (25°). The roll eases to it on a
   critically damped spring at rate 20/3 (`+0x3110`, `+0x3114`). The acos is the platform's,
   not the CRT's.
-- grapple lean (`0x6851f0`, ported as `Player::grapple_roll_target`): while the grapple is
+- grapple lean (`0x6851f0`, not in lurch any more): while the grapple is
   active it takes the zipline lean's place on the same spring: the same lean toward the
   rope's last point, weighted by its distance over `grapple_rollDistanceMin`..`Max` (0..150)
   and its angle off the view over `grapple_rollViewAngleMin`..`Max` (0..65°), ×

@@ -1,8 +1,28 @@
-ghidra-cache/
-/target
-traces/local/
-maps/
-dumps/
+# Builds
+target/
+/game/target-st/
+
+# The original game: never in this repository
+/dumps/
+/maps/
+/traces/local/
+/ghidra-cache/
+
+# Written while playing or working
+lurch.cfg
 __pycache__/
-/game/target
-/game/target-st
+*.pyc
+*.log
+.playwright-mcp/
+node_modules/
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Yours alone: a launcher for one computer, and other people's guide kept to read
+/game/run-azerty.sh
+/docs/movement-guide/

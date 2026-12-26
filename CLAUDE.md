@@ -11,17 +11,15 @@ files.
 - Take work from the top of `docs/roadmap.md` unless the user names something else.
 - Build only what practising movement needs. Never build rendering beyond a flat-shaded
   map, the test map's props, the first-person arms, heirloom melee viewmodels in the fists'
-  place (`--heirloom`), the grapple's rope and the game's own UI
+  place (`--heirloom`), the trainer's own screens and the game's own UI
   (HUD, crosshairs, the settings menu and the pause menu that opens it; `docs/ui.md`);
-  weapons beyond the fists, abilities other than Pathfinder's grapple, legends' kits; other
+  weapons beyond the fists and the guns already in, abilities (the grapple was removed on
+  purpose), legends' kits; other
   Apex models or game assets; map loading beyond collision; other menus or game modes.
 - The arms, their animation, the heirlooms, the movement sounds, the test map's props and the UI (RUI
   assets, the compiled RUI code in `ui.dll`, fonts, atlases, layouts) are read from the
   user's R5Reloaded install at run time (`docs/assets.md`, `docs/ui.md`). Never commit
   anything taken from the install.
-- The Minecraft passthrough lives in `minecraft/` (the Fabric mod and the `lurch-mc` host
-  crate). The lurch crate and `game/` never depend on it; what the host needs from the shell
-  goes in as a generic hook (`sim::HostStep`, the `Host*` resources).
 - Multiplayer and our own models are deferred, not refused (`docs/game-shell-plan.md`
   section 8). Ask before starting them.
 
@@ -51,29 +49,51 @@ files.
 - Read ConVar values and settings offsets from the image, never from memory.
 - When the decompiler drops a call's arguments, read them from the disassembly.
 
+## Map
+
+- `src/`: the lurch crate, headless. `sim/` movement, `oracle.rs` the build's layout, `replay.rs`
+  the gates' chain, `assets/` the install's formats, `anim/` animation, `rui/` and `vgui/` the UI.
+- `trainer/`: the trainer's rules (`coach`, `course`, `drill`, `recorder`, `session`) and, in
+  `course/`, its lessons, chains and yards.
+- `game/`: the Bevy shell. `src/trainer/` holds the trainer's screens (`ui/`) and adapters,
+  `src/web.rs` and `web/` the browser version.
+- `game/run-azerty.sh` (local) starts the game, `game/web/build.sh` builds the page,
+  `game/web/play.sh` opens it, `.github/workflows/web.yml` tests and publishes it.
+
 ## Code
 
+- No file of code or docs over 900 lines. Before one gets there, move a part that stands on its
+  own into a submodule or a doc of its own.
 - The lurch crate is Rust stable with std only and gets no dependencies. Bevy 0.19.1,
   pinned exactly, is approved for the game crate in `game/` only, with the features its
   Cargo.toml lists. Tools are POSIX shell and Python stdlib. Ask before adding any other
   crate, feature, toolchain or dependency.
+- The page (`game/web/`) is the same shell: `game/src/web.rs` holds what a browser does its own way.
+  For it alone, Bevy's `web`, `webgpu` and `webgl2` features, `wasm-bindgen`, `js-sys` and `web-sys`
+  are approved.
 - The lurch crate stays headless: no renderer, no engine, no window. The game shell in
   `game/` drives it, one command per rendered frame, and makes no fidelity claim of its own.
 - No comments by default. Write one only for a "why" the code cannot show. If a comment is
   needed to say what code does, rename instead.
 - Mirror the oracle's call tree: one function per oracle function, its RVA in
-  `docs/oracle.md` (`docs/ui.md` for the UI), names ours.
+  `docs/oracle.md` (`docs/ui-elements.md` and `docs/ui-menus.md` for the UI), names ours.
 - f32 in the oracle's evaluation order. Keep forms like `(a - a) + k * a` and `!(a < b)`:
   they keep the oracle's signed zeros and NaN answers.
 - One movement step per usercmd, dt from that usercmd's frametime. Input is per-command
   button edges, never polled state.
+- The trainer is a hexagon. `trainer/` is the inside: it depends on lurch and std alone, and
+  reaches out only through the traits in `trainer/src/ports.rs`. `game/src/trainer/` holds the
+  adapters. Rules of a practice go inside; Bevy, files and system calls stay outside.
+- A movement technique is data: a file in `trainer/course/` (format in its README.md), never
+  Rust. A test plays every lesson at six frame rates; a lesson the ideal run fails is wrong.
 - Collision is a swept hull against triangles, never a rigid-body or constraint solver.
 - Keep `cargo clippy --release --all-targets` free of warnings. Do not run `cargo fmt`;
   the tree is not formatted by it.
 
 ## Verification
 
-- Run `cargo test --release` before every commit. It must pass on a fresh clone.
+- Run `cargo test --release` before every commit, in the root, `trainer/` and `game/`. It must
+  pass on a fresh clone.
 - A new recording that fails goes in `traces/pending/` until its mechanic is ported, then
   moves to `traces/`.
 - When movement writes a new player field, read it from the recordings in
@@ -86,7 +106,8 @@ files.
 - Write what you recover into `docs/` as behaviour: conditions, order, constants, the names
   of settings and ConVars. Never paste decompiler output into docs or source.
 - A recovered offset, setting or function goes in `docs/oracle.md`, or `docs/feedback.md`
-  for sound and animation, or `docs/ui.md` for the UI. A change in what the gates cover
+  for sound and animation, or `docs/ui-elements.md`
+  and `docs/ui-menus.md` for the UI. A change in what the gates cover
   goes in README.md's "Fidelity reached".
 - Keep this file to rules for Claude and under 200 lines. Put facts in README.md or `docs/`.
 

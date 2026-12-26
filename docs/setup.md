@@ -60,7 +60,7 @@ plugins from the next session. Where Ghidra release downloads are blocked,
 
 A cloud session can build `game/` after `tools/bevy-deps.sh` (its system packages), run its
 headless tests and take xvfb screenshots on lavapipe. How the shell plays is judged on the
-workstation (`docs/game-shell-plan.md`, M10).
+workstation (`docs/game-shell-milestones.md`, M10).
 
 ## Plugins
 

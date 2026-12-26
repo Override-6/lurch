@@ -598,13 +598,7 @@ sides (others' 4) and width 1, drawn in `cable/grapple` with its V coordinate sc
 `rope_texels_per_world_unit` (8) over the material's width (`0x6bf3e0`). The hook entity is
 `projectile_grapple_hook_anchor_bolt`, facing away from the eye (`0x9d1b00`).
 
-Ported in `src/sim/grapple.rs` (the cues and the player's state), `src/anim/proxy.rs` (the
-sequences and the aim), `src/rope.rs` and the game shell. The proxy's node transitions are found among
-its sequences by their nodes; the model's node table is not read. The game shell's own: the
-hook is not drawn within 48 of the eye, where it would fill the view; the fists are not drawn
-while the proxy shows; the crosshair's indicator is a ring that turns blue in range (the
-RUI asset `ui/crosshair_grapple` is not read). Nothing records a grapple: ported, not
-verified.
+Not in lurch any more: the port was removed with the grapple.
 
 ## Bone setup
 
