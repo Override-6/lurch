@@ -295,6 +295,8 @@ Tools run from the repo root:
     tools/session-start.sh  the SessionStart hook: unpacks a compressed oracle image
     tools/cloud-setup.sh  a cloud environment's setup script (docs/setup.md)
     tools/bevy-deps.sh    system packages for building game/ in a cloud session
+    tools/arms.py         makes our own arm's skin from a free sculpt, in Blender
+    tools/grips.py        closes our own hands on the knife and the guns, in Blender
 
 `rtti.py` with no class names lists the movement-related RTTI names in the image. With
 names, it prints each vtable and its function RVAs. It recovers the image base from the
@@ -314,4 +316,5 @@ from a retail build.
 ## License
 
 MIT (`LICENSE`), for lurch's own code and documentation, copyright its contributors. It does not cover
-the game's files lurch reads from an install.
+the game's files lurch reads from an install. The arms shown without an install are made from
+Blender Studio's [Human Base Meshes](https://www.blender.org/download/demo-files/), which are CC0.

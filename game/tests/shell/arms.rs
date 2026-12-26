@@ -2,7 +2,7 @@ use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 use lurch_game::ownarms::model::Model;
 use lurch_game::ownarms::moves::Moves;
-use lurch_game::ownarms::{solve, Reach, MODEL, MOVES};
+use lurch_game::ownarms::{solve, Reach, MODEL, MOVES, SKIN};
 
 fn points(m: &Mesh) -> Vec<Vec3> {
     m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|&p| p.into()).collect()
@@ -19,25 +19,27 @@ fn volume(m: &Mesh) -> f32 {
 fn the_arms_are_whole_skins_that_look_outward_and_follow_their_bones() {
     let model = Model::parse(MODEL).unwrap();
     for left in [false, true] {
-        for m in model.arm(left) {
-            assert!(volume(&m) > 0.0, "left {left}");
-            // Every edge is shared by two faces: no hole.
-            let Some(Indices::U32(i)) = m.indices() else { panic!("indices") };
-            let mut edges = std::collections::HashMap::new();
-            for t in i.chunks(3) {
-                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
-                }
+        let m = model.arm(SKIN, left).unwrap();
+        assert!(volume(&m) > 0.0, "left {left}");
+        // Its only hole is at the shoulder, behind the eye.
+        let p = points(&m);
+        let Some(Indices::U32(i)) = m.indices() else { panic!("indices") };
+        let mut edges = std::collections::HashMap::new();
+        for t in i.chunks(3) {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
             }
-            assert!(edges.values().all(|n| n % 2 == 0));
-            let Some(VertexAttributeValues::Float32x4(w)) = m.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT) else { panic!("weights") };
-            assert!(w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
         }
+        assert!(edges.iter().all(|(e, n)| *n == 2 || p[e.0 as usize].z > -0.15));
+        let Some(VertexAttributeValues::Float32x4(w)) = m.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT) else { panic!("weights") };
+        assert!(w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
+    assert!(model.arm(&SKIN[..SKIN.len() - 2], false).is_err());
     for name in ["knife", "rifle", "shotgun"] {
         let item = model.items.iter().find(|i| i.name == name).expect(name);
         assert!(volume(&model.item(item)) > 0.0, "{name}");
         assert_eq!(item.support.is_some(), name != "knife", "{name}");
+        assert_eq!(item.hold.map(|h| h.is_some()), [true, name != "knife"], "{name}");
     }
 }
 

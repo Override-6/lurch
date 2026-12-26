@@ -1,100 +1,68 @@
-# The arms and the knife seen in first person when there is no R5Reloaded install to read the
-# game's from. Drawn for this project; nothing here comes from a game.
+# The bones of the arms seen in first person when there is no R5Reloaded install to read the game's
+# from, and what the hands hold, drawn for this project. Nothing here comes from a game.
+#
+# The skin is arms.mesh, made by tools/arms.py out of the realistic woman of Blender Studio's Human
+# Base Meshes v1.4.1 (CC0, https://www.blender.org/download/demo-files/), which also places the bones.
 #
 # All in cm. This is the right arm held straight ahead, palm down: x to the right (the thumb is on
 # the left), y up, z behind (so ahead is negative). The left arm is its mirror image.
 #
 #   paint NAME red green blue                     a colour, 0 to 1
 #   bone NAME PARENT x y z                        turns around that point; PARENT - for none
-#   part GRID MELT                                a skin: how fine, and from how close cones melt
-#   cone BONE PAINT x y z radius x y z radius     a rounded cone from one point to another
-#   band PAINT z z                                colours a part between two places along it
 #   item NAME                                     something held in the resting right hand
-#   support x y z                                 where the left palm holds it
+#   place x y z TURN                              where its grip, drawn at 0 -2.7 -62, goes in the
+#                                                 hand, and its turn there about y
+#   hold right|left FINGER a b c                  how the hand closes on it: degrees for each joint
+#   hold right|left thumb x y z b c               (the thumb's root turns about x, y and z)
+#   support x y z  x y z                          where the left hand holds it, and that place in
+#                                                 the left hand's own rest, mirrored to a right one
+# tools/grips.py finds place, hold and the second half of support: run it again after a change here.
 #   loft PAINT x|z SIDES                          a piece of it, its rings along x or z
 #   block PAINT x|z                               the same with a square cross-section
 #   ring x y z HALFWIDTH HALFTHICKNESS            its next cross-section, the thickness along y
 
-paint sleeve 0.17 0.19 0.24
-paint fold   0.13 0.15 0.19
 paint strap  0.50 0.27 0.17
-paint glove  0.10 0.11 0.13
 paint guard  0.34 0.37 0.42
-paint tip    0.20 0.22 0.26
 paint body   0.25 0.28 0.32
 paint steel  0.62 0.66 0.72
 paint grip   0.12 0.12 0.14
 
-bone upper   -        0 0 0
-bone fore    upper    0 0 -28
-bone hand    fore     0 0 -54
-bone index1  hand    -3.2 0.1 -63
-bone index2  index1  -3.4 0.1 -67.2
-bone index3  index2  -3.5 0.1 -69.9
-bone middle1 hand    -1.1 0.3 -63.6
-bone middle2 middle1 -1.1 0.3 -68.2
-bone middle3 middle2 -1.1 0.3 -71.1
-bone ring1   hand     1.05 0.1 -63
-bone ring2   ring1    1.15 0.1 -67.2
-bone ring3   ring2    1.2 0.1 -69.9
-bone little1 hand     3.05 -0.2 -61.6
-bone little2 little1  3.35 -0.2 -64.9
-bone little3 little2  3.5 -0.2 -67.1
-bone thumb1  hand    -2.6 -0.7 -56.8
-bone thumb2  thumb1  -5.0 -1.2 -60.4
-bone thumb3  thumb2  -6.0 -1.4 -63.4
-
-# The sleeve.
-part 0.45 1.2
-cone upper sleeve  0 0 4       6.2   0 0 -26     5.0
-cone fore  sleeve  0 0 -28     5.0   0 0.1 -36   4.7
-cone fore  sleeve  0 0.1 -36   4.7   0 0 -49     3.5
-cone fore  fold    0 0.2 -31.5 5.3   0 0.2 -32   5.3
-cone fore  fold    0.2 0 -36   5.05  0.2 0 -36.4 5.05
-band strap -44.6 -45.8
-cone fore  fold    0 0 -49.6   3.7   0 0 -50     3.7
-cone fore  fold    0 2.4 -36   2.7   0 1.9 -43   2.2
-
-# The hand, gloved, with a plate over the knuckles and grips on the fingertips.
-part 0.22 0.7
-cone fore    glove  0 0 -48        2.9   0 0 -54         2.7
-cone hand    glove  0 0 -54        2.7   0 -0.1 -56      2.5
-cone hand    glove -1.6 0 -56      1.6  -2.95 0 -62.4    1.12
-cone hand    glove -0.6 0.15 -56   1.7  -1.0 0.2 -63     1.18
-cone hand    glove  0.6 0.1 -56    1.7   0.95 0 -62.4    1.12
-cone hand    glove  1.6 -0.1 -56   1.5   2.75 -0.25 -61  0.98
-cone hand    glove -1.4 -0.9 -57.5 1.4   1.5 -0.9 -60    1.25
-cone hand    guard -2.2 1.25 -61   0.55  1.9 1.05 -60.2  0.5
-cone index1  glove -2.95 0.1 -63   0.9  -3.1 0.1 -67.2   0.76
-cone index1  guard -3.05 0.42 -65  0.5  -3.1 0.38 -66.2  0.45
-cone index2  glove -3.1 0.1 -67.2  0.76 -3.2 0.1 -69.9   0.68
-cone index3  tip   -3.2 0.1 -69.9  0.68 -3.2 0 -71.8     0.55
-cone middle1 glove -1.0 0.3 -63.6  0.92 -1.0 0.3 -68.2   0.78
-cone middle1 guard -1.0 0.64 -65.6 0.5  -1.0 0.6 -67     0.45
-cone middle2 glove -1.0 0.3 -68.2  0.78 -1.0 0.3 -71.1   0.7
-cone middle3 tip   -1.0 0.3 -71.1  0.7  -1.0 0.2 -73.1   0.56
-cone ring1   glove  0.95 0.1 -63   0.88  1.05 0.1 -67.2  0.75
-cone ring1   guard  1.0 0.42 -64.9 0.48  1.05 0.38 -66.2 0.43
-cone ring2   glove  1.05 0.1 -67.2 0.75  1.1 0.1 -69.9   0.67
-cone ring3   tip    1.1 0.1 -69.9  0.67  1.1 0 -71.8     0.54
-cone little1 glove  2.75 -0.2 -61.6 0.78 2.95 -0.2 -64.9 0.66
-cone little2 glove  2.95 -0.2 -64.9 0.66 3.05 -0.2 -67.1 0.6
-cone little3 tip    3.05 -0.2 -67.1 0.6  3.1 -0.25 -68.7 0.49
-cone thumb1  glove -2.4 -0.7 -56.8 1.35 -4.8 -1.2 -60.4  0.98
-cone thumb2  glove -4.8 -1.2 -60.4 0.98 -5.8 -1.4 -63.4  0.84
-cone thumb3  tip   -5.8 -1.4 -63.4 0.84 -6.3 -1.5 -65.8  0.62
+bone upper   -       0.00 0.00 0.00
+bone fore    upper   0.00 0.00 -28.00
+bone hand    fore    0.00 0.00 -54.14
+bone index1  hand    -2.66 -0.51 -62.82
+bone index2  index1  -3.12 -0.51 -67.29
+bone index3  index2  -3.38 -0.51 -69.78
+bone middle1 hand    0.00 -0.00 -63.54
+bone middle2 middle1 -0.13 -0.00 -68.44
+bone middle3 middle2 -0.20 -0.00 -71.29
+bone ring1   hand    2.35 0.23 -62.73
+bone ring2   ring1   2.55 0.23 -67.33
+bone ring3   ring2   2.67 0.23 -70.06
+bone little1 hand    4.69 -0.51 -61.53
+bone little2 little1 5.35 -0.51 -65.18
+bone little3 little2 5.69 -0.51 -67.06
+bone thumb1  hand    -1.79 -0.93 -55.61
+bone thumb2  thumb1  -5.27 -2.74 -58.44
+bone thumb3  thumb2  -7.06 -3.73 -60.80
 
 # What the right hand holds. Held level, a gun points ahead with its top toward the thumb: so up
 # is -x here, and y goes across it.
 item knife
+place 0.60 -3.12 -60.20 -24
+hold right index  56 99 36
+hold right middle 88 86 16
+hold right ring   88 74 31
+hold right little 88 67 21
+hold right thumb  -0 -14 4 41 10
 loft guard x 8
 ring  6.6 -2.7 -61.2  1.0 0.9
 ring  5.6 -2.7 -61.3  1.35 1.15
 loft grip x 8
-ring  5.6 -2.7 -61.3  1.0 0.85
-ring  2.0 -2.7 -61.7  1.2 1.0
-ring -2.0 -2.7 -62.2  1.1 0.95
-ring -5.6 -2.7 -62.7  1.15 0.95
+ring  5.6 -2.7 -61.3  1.25 1.05
+ring  2.0 -2.7 -61.7  1.45 1.25
+ring -2.0 -2.7 -62.2  1.4 1.2
+ring -5.6 -2.7 -62.7  1.35 1.1
 loft guard x 6
 ring -5.6 -2.7 -62.7  2.5 0.95
 ring -6.4 -2.7 -62.8  2.6 0.95
@@ -106,7 +74,18 @@ ring -13.5 -2.7 -64.3 1.1 0.26
 ring -16.2 -2.7 -65.5 0.1 0.05
 
 item rifle
-support -5.6 -2.7 -84
+place 0.00 -3.24 -62.00 0
+hold right index  31 42 22
+hold right middle 79 86 32
+hold right ring   71 82 36
+hold right little 57 77 36
+hold right thumb  29 32 55 33 49
+support -7.6 -2.7 -85.0  0.00 -3.76 -61.50
+hold left index  12 75 41
+hold left middle 59 80 31
+hold left ring   68 65 37
+hold left little 77 42 23
+hold left thumb  9 -27 -34 2 34
 block grip x
 ring  5.4 -2.7 -59.6  1.7 1.15
 ring -4.4 -2.7 -62.2  1.9 1.25
@@ -147,7 +126,18 @@ ring -11.4 -2.7 -88   0.8 0.16
 ring -11.4 -2.7 -89   0.8 0.16
 
 item shotgun
-support -4.6 -2.7 -82
+place 0.00 -3.26 -62.00 0
+hold right index  31 42 22
+hold right middle 79 83 40
+hold right ring   72 80 39
+hold right little 56 76 38
+hold right thumb  -4 -17 42 10 9
+support -5.4 -2.7 -83.0  0.00 -3.78 -61.50
+hold left index  10 72 40
+hold left middle 53 81 30
+hold left ring   65 66 35
+hold left little 73 43 24
+hold left thumb  8 -28 -33 1 34
 block grip x
 ring  5.2 -2.7 -58.6  1.7 1.15
 ring -4.2 -2.7 -61.6  2.0 1.25

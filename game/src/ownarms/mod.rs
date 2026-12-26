@@ -1,5 +1,5 @@
 //! First-person arms of our own, for whoever has no R5Reloaded install to read the game's from:
-//! on the web page, above all. Their shape and their moves are the two files of `assets/arms/`,
+//! on the web page, above all. Their shape and their moves are the three files of `assets/arms/`,
 //! which a page fetches from the site and a desktop build carries.
 //!
 //! No fidelity claimed: they follow the same movement as the game's arms (`viewmodel`), at the
@@ -29,18 +29,22 @@ use crate::view::{MainCamera, ViewImage};
 use crate::gun::Gun;
 use crate::viewmodel::{spawn_camera, GunRequests, InspectRequest, ViewmodelCamera, DEFAULT_VIEWMODEL_FOV, VIEWMODEL_LAYER};
 use crate::{Config, Frame, Respawn};
-use model::Model;
+use model::{Curl, Item, Model};
 use moves::{mix, Hand, Moves, Pace};
 
 const CM: f32 = 0.01;
+/// The wrist from the shoulder in the resting arm.
+const WRIST: f32 = 54.14 * CM;
 /// The shoulder from the eye.
 const SHOULDER: Vec3 = Vec3::new(0.17, -0.23, 0.05);
 /// The way an elbow bends.
 const ELBOW: Vec3 = Vec3::new(0.6, -1.0, 0.15);
 /// How far each joint of a finger, then of the thumb, closes, in degrees.
 const FINGER: [f32; 3] = [72.0, 98.0, 62.0];
-const THUMB: [f32; 3] = [34.0, 40.0, 42.0];
+const THUMB: [f32; 3] = [30.0, 34.0, 46.0];
 const THUMB_AXIS: Vec3 = Vec3::new(-0.56, -0.56, 0.49);
+/// Closing fingers press against each other: how far each leans, in degrees (`tools/grips.py`).
+const GATHER: [f32; 4] = [-7.0, 0.0, 7.0, 13.0];
 /// Below this speed on the ground, in units a second, the arms idle.
 const STILL: f32 = 25.0;
 /// How long off the ground before the arms go up: not on a step down.
@@ -55,9 +59,9 @@ impl Plugin for OwnArmsPlugin {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        app.init_asset::<Words>().init_asset_loader::<WordsLoader>().add_systems(Startup, ask).add_systems(Update, fetched.run_if(resource_exists::<Asked>).before(Frame::View));
+        app.init_asset::<Fetched>().init_asset_loader::<FetchedLoader>().add_systems(Startup, ask).add_systems(Update, fetched.run_if(resource_exists::<Asked>).before(Frame::View));
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Startup, |mut commands: Commands| arrive(&mut commands, MODEL, MOVES));
+        app.add_systems(Startup, |mut commands: Commands| arrive(&mut commands, MODEL, MOVES, SKIN));
         app.init_resource::<InspectRequest>().add_systems(
             Update,
             (spawn.run_if(resource_added::<Files>), animate.run_if(resource_exists::<Rig>).in_set(crate::viewmodel::Animate)).chain().in_set(Frame::View),
@@ -68,60 +72,68 @@ impl Plugin for OwnArmsPlugin {
 pub const MODEL: &str = include_str!("../../assets/arms/arms.model");
 pub const MOVES: &str = include_str!("../../assets/arms/arms.moves");
 
-/// The two files, read.
+pub const SKIN: &[u8] = include_bytes!("../../assets/arms/arms.mesh");
+
+/// The files, read, with the right arm and the left.
 #[derive(Resource)]
 struct Files {
     model: Model,
     moves: Moves,
+    arms: [Mesh; 2],
 }
 
-fn arrive(commands: &mut Commands, model: &str, moves: &str) {
-    match (Model::parse(model), Moves::parse(moves)) {
-        (Ok(model), Ok(moves)) => commands.insert_resource(Files { model, moves }),
-        (Err(e), _) => warn!("arms.model: {e}: playing without arms"),
-        (_, Err(e)) => warn!("arms.moves: {e}: playing without arms"),
+fn arrive(commands: &mut Commands, model: &str, moves: &str, skin: &[u8]) {
+    let read = || {
+        let model = Model::parse(model).map_err(|e| format!("arms.model: {e}"))?;
+        let moves = Moves::parse(moves).map_err(|e| format!("arms.moves: {e}"))?;
+        let arm = |left| model.arm(skin, left).map_err(|e| format!("arms.mesh: {e}"));
+        Ok::<_, String>(Files { arms: [arm(false)?, arm(true)?], model, moves })
+    };
+    match read() {
+        Ok(files) => commands.insert_resource(files),
+        Err(e) => warn!("{e}: playing without arms"),
     }
 }
 
-/// A text file fetched from the site.
+/// A file fetched from the site.
 #[cfg(target_arch = "wasm32")]
 #[derive(Asset, TypePath)]
-struct Words(String);
+struct Fetched(Vec<u8>);
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Default, TypePath)]
-struct WordsLoader;
+struct FetchedLoader;
 
 #[cfg(target_arch = "wasm32")]
-impl bevy::asset::AssetLoader for WordsLoader {
-    type Asset = Words;
+impl bevy::asset::AssetLoader for FetchedLoader {
+    type Asset = Fetched;
     type Settings = ();
     type Error = std::io::Error;
 
-    async fn load(&self, reader: &mut dyn bevy::asset::io::Reader, _: &(), _: &mut bevy::asset::LoadContext<'_>) -> Result<Words, std::io::Error> {
+    async fn load(&self, reader: &mut dyn bevy::asset::io::Reader, _: &(), _: &mut bevy::asset::LoadContext<'_>) -> Result<Fetched, std::io::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        String::from_utf8(bytes).map(Words).map_err(std::io::Error::other)
+        Ok(Fetched(bytes))
     }
 
     fn extensions(&self) -> &[&str] {
-        &["model", "moves"]
+        &["model", "moves", "mesh"]
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Resource)]
-struct Asked([Handle<Words>; 2]);
+struct Asked([Handle<Fetched>; 3]);
 
 #[cfg(target_arch = "wasm32")]
 fn ask(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.insert_resource(Asked(["arms/arms.model", "arms/arms.moves"].map(|p| assets.load(p))));
+    commands.insert_resource(Asked(["arms/arms.model", "arms/arms.moves", "arms/arms.mesh"].map(|p| assets.load(p))));
 }
 
 #[cfg(target_arch = "wasm32")]
-fn fetched(mut commands: Commands, asked: Res<Asked>, words: Res<Assets<Words>>) {
-    if let [Some(model), Some(moves)] = [0, 1].map(|i| words.get(&asked.0[i])) {
-        arrive(&mut commands, &model.0, &moves.0);
+fn fetched(mut commands: Commands, asked: Res<Asked>, files: Res<Assets<Fetched>>) {
+    if let [Some(model), Some(moves), Some(skin)] = [0, 1, 2].map(|i| files.get(&asked.0[i])) {
+        arrive(&mut commands, &String::from_utf8_lossy(&model.0), &String::from_utf8_lossy(&moves.0), &skin.0);
         commands.remove_resource::<Asked>();
     }
 }
@@ -202,9 +214,7 @@ fn spawn(
     let drawn = |mesh: Handle<Mesh>, material: &Handle<StandardMaterial>| (Mesh3d(mesh), MeshMaterial3d(material.clone()), RenderLayers::layer(VIEWMODEL_LAYER), NoFrustumCulling, NotShadowCaster, Transform::default(), ArmPart);
     let joints = [false, true].map(|left| {
         let joints: Vec<Entity> = (0..bones).map(|_| commands.spawn(GlobalTransform::IDENTITY).id()).collect();
-        for m in files.model.arm(left) {
-            commands.spawn((drawn(meshes.add(m), &cloth), SkinnedMesh { inverse_bindposes: still.clone(), joints: joints.clone() }));
-        }
+        commands.spawn((drawn(meshes.add(files.arms[left as usize].clone()), &cloth), SkinnedMesh { inverse_bindposes: still.clone(), joints: joints.clone() }));
         joints
     });
     for i in &files.model.items {
@@ -286,20 +296,35 @@ fn smooth(t: f32) -> f32 {
 pub struct Reach {
     pub at: Vec3,
     pub turn: Quat,
-    pub fingers: f32,
-    pub thumb: f32,
+    pub curl: Curl,
+}
+
+/// Fingers closed by a share, and the thumb. A loose hand closes more toward its little finger.
+fn curl(fingers: f32, thumb: f32) -> Curl {
+    let mut c = [0.0; 17];
+    for (f, more) in [-0.1, 0.0, 0.07, 0.13].into_iter().enumerate() {
+        let share = (fingers + more * (1.0 - fingers) * 2.0).clamp(0.0, 1.0);
+        c[f * 3..f * 3 + 3].copy_from_slice(&FINGER.map(|a| a * share));
+    }
+    c[12..15].copy_from_slice(&(THUMB_AXIS.normalize() * THUMB[0] * thumb).to_array());
+    (c[15], c[16]) = (THUMB[1] * thumb, THUMB[2] * thumb);
+    c
+}
+
+fn between(a: Curl, b: Curl, k: f32) -> Curl {
+    std::array::from_fn(|i| a[i].lerp(b[i], k))
 }
 
 impl Reach {
     pub fn of(h: Hand) -> Reach {
         let turn = Quat::from_rotation_y(h[4].to_radians()) * Quat::from_rotation_x(h[3].to_radians()) * Quat::from_rotation_z(-h[5].to_radians());
-        Reach { at: Vec3::new(h[0], h[1], -h[2]) * CM, turn, fingers: h[6], thumb: h[7] }
+        Reach { at: Vec3::new(h[0], h[1], -h[2]) * CM, turn, curl: curl(h[6], h[7]) }
     }
 }
 
 impl Reach {
     fn toward(&self, to: &Reach, k: f32) -> Reach {
-        Reach { at: self.at.lerp(to.at, k), turn: self.turn.slerp(to.turn, k), fingers: self.fingers.lerp(to.fingers, k), thumb: self.thumb.lerp(to.thumb, k) }
+        Reach { at: self.at.lerp(to.at, k), turn: self.turn.slerp(to.turn, k), curl: between(self.curl, to.curl, k) }
     }
 }
 
@@ -327,17 +352,24 @@ pub fn solve(m: &Model, r: &Reach) -> Vec<Affine3A> {
     for b in &m.bones {
         let digit = b.name.as_bytes().last().filter(|c| c.is_ascii_digit()).map(|c| (c - b'1') as usize % 3);
         let place = match (b.name.as_str(), digit) {
-            ("upper", _) => put(from, looking(mid - from, -bend), shoulder),
+            ("upper", _) => put(from, looking(mid - from, r.turn * Vec3::Y * 0.6 - bend * 0.4), shoulder),
             // A forearm turns with its hand, though not all the way.
-            ("fore", _) => put(mid, looking(r.at - mid, r.turn * Vec3::Y * 0.65 - bend * 0.35), elbow),
+            ("fore", _) => put(mid, looking(r.at - mid, r.turn * Vec3::Y * 0.88 - bend * 0.12), elbow),
             ("hand", _) => put(r.at, r.turn, wrist),
             (name, Some(d)) => {
-                let turn = if name.starts_with("thumb") {
-                    Quat::from_axis_angle(THUMB_AXIS.normalize(), (THUMB[d] * r.thumb).to_radians())
+                let first = ["index", "middle", "ring", "little"].iter().position(|f| name.starts_with(f));
+                let turn = if let Some(f) = first {
+                    // A closing finger comes in line with the others.
+                    let along = bone(&format!("{}2", &name[..name.len() - 1])) - bone(&format!("{}1", &name[..name.len() - 1]));
+                    let splay = along.x.atan2(-along.z);
+                    let axis = Quat::from_rotation_y(-splay) * Vec3::X;
+                    let ease = if d == 0 { (r.curl[f * 3] / 60.0).clamp(0.0, 1.0) } else { 0.0 };
+                    let straight = Quat::from_rotation_z(-GATHER[f].to_radians() * ease) * Quat::from_rotation_y(splay * ease);
+                    straight * Quat::from_axis_angle(axis, -r.curl[f * 3 + d].to_radians())
+                } else if d == 0 {
+                    Quat::from_scaled_axis(Vec3::new(r.curl[12], r.curl[13], r.curl[14]) * std::f32::consts::PI / 180.0)
                 } else {
-                    // An open hand is not a flat one, and its little finger closes first.
-                    let more = if name.starts_with("little") { 0.08 } else if name.starts_with("ring") { 0.04 } else { 0.0 };
-                    Quat::from_rotation_x(-(FINGER[d] * (r.fingers + more).clamp(0.0, 1.0)).to_radians())
+                    Quat::from_axis_angle(THUMB_AXIS.normalize(), r.curl[14 + d].to_radians())
                 };
                 let up = b.parent.map_or(Affine3A::IDENTITY, |p| out[p]);
                 up * put(b.at, turn, b.at)
@@ -349,14 +381,15 @@ pub fn solve(m: &Model, r: &Reach) -> Vec<Affine3A> {
     out
 }
 
-/// The left hand under the gun, for the right arm's bones: its palm at `at` of the resting hand,
-/// turned up, its fingers ahead and round to the far side.
-fn on_gun(at: Vec3, hand: &Affine3A, turn: Quat) -> Reach {
-    let own = Transform::default().looking_to(Vec3::new(0.0, 0.62, -0.78), Vec3::X).rotation;
-    let palm = own * Vec3::new(0.0, -2.4 * CM, -7.0 * CM);
-    let mut at = hand.transform_point3(at - palm);
+/// The left hand under a gun, for the right arm's bones, its fingers across to the far side.
+fn on_gun(gun: &Item, hand: &Affine3A, turn: Quat) -> Option<Reach> {
+    let [at, palm] = gun.support?;
+    let own = Transform::default().looking_to(Vec3::new(0.0, 0.8, -0.6), Vec3::X).rotation;
+    // Its own rest is a right hand's, whose wrist is `WRIST` ahead of the shoulder.
+    let palm = own * ((palm + Vec3::Z * WRIST) * Vec3::new(-1.0, 1.0, 1.0));
+    let mut at = hand.transform_point3(gun.placed(at) - palm);
     at.x = -at.x;
-    Reach { at, turn: mirrored(turn * own), fingers: 0.5, thumb: 0.35 }
+    Some(Reach { at, turn: mirrored(turn * own), curl: gun.hold[1].unwrap_or(curl(0.7, 0.5)) })
 }
 
 /// A hand flat on the ledge of a mantle, from the eye, as a right hand. The world and the arms are
@@ -373,7 +406,7 @@ fn on_ledge(t: &Traversal, eye: &Transform, left: bool, wide: f32) -> Reach {
         at.x = -at.x;
         turn = mirrored(turn);
     }
-    Reach { at, turn, fingers: 0.12, thumb: 0.1 }
+    Reach { at, turn, curl: curl(0.12, 0.1) }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // Bevy's system parameters
@@ -559,13 +592,13 @@ fn animate(
     }
 
     let hidden = tp.is_some_and(|t| t.0) || free.is_some_and(|f| f.0);
-    // Both hands are taken: a gun is put away.
-    let away = gun.is_some() && matches!(on, "mantle" | "climb" | "zipline");
+    // Both hands are taken: what they hold is put away.
+    let away = matches!(on, "mantle" | "climb" | "zipline");
     for (mut v, item) in &mut shown {
         let off = item.is_some_and(|i| away || Some(i.0.as_str()) != held);
         v.set_if_neq(if hidden || off { Visibility::Hidden } else { Visibility::Inherited });
     }
-    let support = held.and_then(|h| files.model.items.iter().find(|i| i.name == h)).and_then(|i| i.support).filter(|_| gun.is_some());
+    let holding = held.and_then(|h| files.model.items.iter().find(|i| i.name == h)).filter(|_| !away);
     let mut under = None;
     for (side, hand) in hands.into_iter().enumerate() {
         let left = side == 1;
@@ -575,6 +608,9 @@ fn animate(
         r.at += Vec3::new(sway.x, sway.y + rig.dip.at.y, 0.0);
         r.turn = Quat::from_rotation_x(rig.dip.at.y * 4.0 + sway.y * 3.0) * Quat::from_rotation_y(-sway.x * 4.0) * r.turn;
         if !left {
+            if let Some(hold) = holding.and_then(|i| i.hold[0]) {
+                r.curl = hold;
+            }
             // Sights stay before the eye: only the throw back is left while aiming.
             let k = rig.kick.at * (1.0 - 0.55 * aim);
             r.at += Vec3::new(0.0, k.x * 0.35, k.y);
@@ -603,7 +639,7 @@ fn animate(
             for mut t in &mut items {
                 *t = Transform::from_matrix(Mat4::from(root.compute_affine() * bones[b]));
             }
-            under = support.map(|at| on_gun(at, &bones[b], r.turn));
+            under = holding.and_then(|i| on_gun(i, &bones[b], r.turn));
         }
     }
 }
