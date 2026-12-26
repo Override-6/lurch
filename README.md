@@ -76,8 +76,11 @@ serves it on this computer and opens it in Chrome. It needs
 - Frames are called at the player's FPS cap, not at the screen's refresh, since the movement
   depends on it. A cap the computer cannot reach runs at what it can; the panel shows both.
 - Settings and best scores are kept in the browser's storage for the page.
-- Not in the page: everything read from the install (arms, heirlooms, textures, sounds, the
-  game's own UI), and lessons of your own.
+- The arms, the knife and the guns there are this project's own, with moves of their own; keys 1, 2
+  and 3 take the Flatline, the Peacekeeper and the knife. The two guns fire, kick and reload by the
+  game's numbers (`game/assets/guns/`).
+- Not in the page: everything read from the install (Wraith's arms, heirlooms, textures, sounds,
+  the game's own UI), and lessons of your own.
 
 ### On your computer
 
@@ -93,7 +96,7 @@ Then:
 
 `--r5r` is the folder of your R5Reloaded install that holds `r5apex.exe`. Without it the game asks
 once, and keeps the answer in `lurch.cfg` beside the executable. With no install it runs all the
-same, without arms, textures and sounds. Build 5dba2a2f-02ae8471 is the one checked; another loads
+same, with this project's own arms and guns and without textures and sounds. Build 5dba2a2f-02ae8471 is the one checked; another loads
 with a warning, and its RTech paks do not load. Sound plays through the game's own Miles library, so
 only on Windows.
 

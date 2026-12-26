@@ -48,6 +48,8 @@ pub enum Step {
     Cursor(f32, f32),
     /// The left mouse button pressed and released.
     Click,
+    /// A mouse button, the left or the right one, going down or up.
+    Mouse(MouseButton, bool),
     Exit,
 }
 
@@ -88,6 +90,8 @@ pub fn parse(text: &str) -> Result<Script, String> {
             ("menu", []) => Step::Menu,
             ("cursor", [x, y]) => Step::Cursor(number(x).map_err(at)?, number(y).map_err(at)?),
             ("click", []) => Step::Click,
+            ("fire", [on @ ("on" | "off")]) => Step::Mouse(MouseButton::Left, *on == "on"),
+            ("aim", [on @ ("on" | "off")]) => Step::Mouse(MouseButton::Right, *on == "on"),
             ("exit", []) => Step::Exit,
             _ => return Err(at(format!("bad action: {line}"))),
         };
@@ -176,6 +180,10 @@ fn inject_script(
                 for state in [ButtonState::Pressed, ButtonState::Released] {
                     buttons.write(MouseButtonInput { button: MouseButton::Left, state, window: Entity::PLACEHOLDER });
                 }
+            }
+            Step::Mouse(button, down) => {
+                let state = if down { ButtonState::Pressed } else { ButtonState::Released };
+                buttons.write(MouseButtonInput { button, state, window: Entity::PLACEHOLDER });
             }
             Step::Exit => {}
         }

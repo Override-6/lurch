@@ -225,6 +225,33 @@ impl Plugin for ViewmodelPlugin {
     }
 }
 
+/// The camera that draws the arms over the world, and the HUD over them unless something else
+/// hosts it (`host_ui`).
+pub(crate) fn spawn_camera(commands: &mut Commands, main: &Query<Entity, With<MainCamera>>, host_ui: bool, fov: f32, pose: &EyePose, image: Option<&ViewImage>, images: &mut Assets<Image>) {
+    if host_ui {
+        for e in main {
+            commands.entity(e).remove::<IsDefaultUiCamera>();
+        }
+    }
+    let mut camera = commands.spawn((
+        Camera3d::default(),
+        Camera { order: 1, clear_color: ClearColorConfig::None, ..default() },
+        Projection::Perspective(PerspectiveProjection { near: 0.01, far: 100.0, fov: vfov(fov), ..default() }),
+        Transform::from_translation(pos(pose.0.origin)).with_rotation(rot(pose.0.angles)),
+        RenderLayers::from_layers(&[VIEWMODEL_LAYER, crate::rui::UI_LAYER]),
+        ViewmodelCamera,
+        crate::blur::BlurSource,
+        ClusterConfig::Single,
+        sky_light(images),
+    ));
+    if let Some(image) = image {
+        camera.insert(RenderTarget::Image(image.0.clone().into()));
+    }
+    if host_ui {
+        camera.insert(IsDefaultUiCamera);
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // Bevy's system parameters
 fn spawn_meshes(
     mut commands: Commands,
@@ -248,29 +275,8 @@ fn spawn_meshes(
         commands.entity(e).despawn();
     }
     if cams.is_empty() {
-        let host_ui = rui.is_empty();
-        if host_ui {
-            for e in &main {
-                commands.entity(e).remove::<IsDefaultUiCamera>();
-            }
-        }
-        let mut camera = commands.spawn((
-            Camera3d::default(),
-            Camera { order: 1, clear_color: ClearColorConfig::None, ..default() },
-            Projection::Perspective(PerspectiveProjection { near: 0.01, far: 100.0, fov: vfov(data.0.legend.float("viewmodelfov").unwrap_or(DEFAULT_VIEWMODEL_FOV)), ..default() }),
-            Transform::from_translation(pos(pose.0.origin)).with_rotation(rot(pose.0.angles)),
-            RenderLayers::from_layers(&[VIEWMODEL_LAYER, crate::rui::UI_LAYER]),
-            ViewmodelCamera,
-            crate::blur::BlurSource,
-            ClusterConfig::Single,
-            sky_light(&mut images),
-        ));
-        if let Some(image) = image {
-            camera.insert(RenderTarget::Image(image.0.clone().into()));
-        }
-        if host_ui {
-            camera.insert(IsDefaultUiCamera);
-        }
+        let fov = data.0.legend.float("viewmodelfov").unwrap_or(DEFAULT_VIEWMODEL_FOV);
+        spawn_camera(&mut commands, &main, rui.is_empty(), fov, &pose, image.as_deref(), &mut images);
     }
     let built = match built.0.get(&key_of(&data.0)) {
         Some(b) => b.clone(),

@@ -203,3 +203,17 @@ fn what_draws_the_game_is_told_and_a_processor_is_called_one() {
     assert_eq!(told("", Backends::BROWSER_WEBGPU, false), "WebGPU on the graphics card (GPU)");
     assert!(DisplayInfo::new("llvmpipe (LLVM 15.0.7, 256 bits)", Backends::VULKAN, true).software);
 }
+
+/// With an install at `R5R`, the `.gun` files are held to the scripts they stand in for.
+#[test]
+fn the_guns_come_with_the_installs_own_numbers() {
+    use lurch_game::gun::spec::{load_spec, own_spec, OWN};
+    for (weapon, _) in OWN {
+        let ours = own_spec(weapon).expect(weapon);
+        assert!(ours.clip > 0 && ours.soft != [0.0; 2] && ours.hard != [1.0; 2], "{weapon}");
+        assert!(ours.pattern.len() > 20 || ours.pellets.len() == 9, "{weapon}");
+        if let Some(install) = std::env::var_os("R5R") {
+            assert_eq!(ours, load_spec(install.as_ref(), weapon).expect(weapon), "{weapon}");
+        }
+    }
+}

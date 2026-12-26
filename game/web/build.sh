@@ -16,4 +16,6 @@ for draw in ${1:-webgpu webgl2}; do
   "$bindgen" --target web --no-typescript --out-dir "$out/$draw" "target/wasm-$draw/wasm32-unknown-unknown/$profile/lurch-game.wasm"
 done
 cp web/index.html web/start.js "$out/"
+mkdir -p "$out/assets"
+cp -r assets/. "$out/assets/"
 du -sh "$out"/*

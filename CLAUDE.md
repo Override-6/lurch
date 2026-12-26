@@ -20,8 +20,12 @@ files.
   assets, the compiled RUI code in `ui.dll`, fonts, atlases, layouts) are read from the
   user's R5Reloaded install at run time (`docs/assets.md`, `docs/ui.md`). Never commit
   anything taken from the install.
-- Multiplayer and our own models are deferred, not refused (`docs/game-shell-plan.md`
-  section 8). Ask before starting them.
+- Without an install the arms, the knife and the guns are our own (`game/src/ownarms/`,
+  `game/assets/`): made for this project or freely licensed, their source and licence written
+  beside them, never exported from a game. The Flatline's and the Peacekeeper's numbers are the
+  game's, in our own format (`game/assets/guns/`), held to an install's scripts by a test.
+- Multiplayer is deferred, not refused (`docs/game-shell-plan.md` section 8). Ask before
+  starting it.
 
 ## Evidence
 
@@ -56,6 +60,7 @@ files.
 - `trainer/`: the trainer's rules (`coach`, `course`, `drill`, `recorder`, `session`) and, in
   `course/`, its lessons, chains and yards.
 - `game/`: the Bevy shell. `src/trainer/` holds the trainer's screens (`ui/`) and adapters,
+  `src/ownarms/` our own arms and `src/gun/` the guns' numbers, both with files in `assets/`,
   `src/web.rs` and `web/` the browser version.
 - `game/run-azerty.sh` (local) starts the game, `game/web/build.sh` builds the page,
   `game/web/play.sh` opens it, `.github/workflows/web.yml` tests and publishes it.

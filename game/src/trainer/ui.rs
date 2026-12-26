@@ -227,7 +227,7 @@ fn live(
             }
             Live::Load if !prefs.notice.is_empty() => prefs.notice.clone(),
             Live::Load => match (&cache, loading.is_some()) {
-                _ if cfg.r5r.is_none() => "no R5Reloaded install: playing without arms, guns and sound".into(),
+                _ if cfg.r5r.is_none() => "no R5Reloaded install: our own arms and guns, no sound".into(),
                 (_, true) => "loading models and textures...".into(),
                 (Some(c), _) if c.waiting() > 0 => format!("loading models and textures... {} left", c.waiting()),
                 _ => String::new(),

@@ -21,6 +21,7 @@ pub mod rui;
 #[path = "norui.rs"]
 pub mod rui;
 pub mod look;
+pub mod ownarms;
 pub mod script;
 pub mod sim;
 pub mod thirdperson;

@@ -1,5 +1,6 @@
 //! Renders a script's frames offscreen with the viewmodel and saves some as PNG:
-//! `vmshot INSTALL SCRIPT OUTDIR FRAME[,FRAME...] [LEGEND [HEIRLOOM]]`.
+//! `vmshot INSTALL SCRIPT OUTDIR FRAME[,FRAME...] [LEGEND [HEIRLOOM]]`. An INSTALL of `-` is
+//! none: the arms are our own then (`lurch_game::ownarms`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,20 +21,20 @@ use lurch_game::{CmdPlugin, Config, HudPlugin, RuiPlugin, SimPlugin, ViewPlugin,
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let install = PathBuf::from(&a[1]);
+    let install = Some(PathBuf::from(&a[1])).filter(|p| p != Path::new("-"));
     let script = script::parse(&std::fs::read_to_string(&a[2]).unwrap()).unwrap();
     let out = PathBuf::from(&a[3]);
     let frames: Vec<u64> = a[4].split(',').map(|f| f.parse().unwrap()).collect();
     let legend = a.get(5).cloned().unwrap_or_else(|| "wraith".into());
     let t = std::time::Instant::now();
     let heirloom = a.get(6).and_then(|h| lurch::assets::HEIRLOOMS.iter().find(|x| x.name == h));
-    let d = data::load(&install, &legend, heirloom).unwrap();
+    let d = install.as_ref().map(|i| data::load(i, &legend, heirloom).unwrap());
     eprintln!("data in {:?}", t.elapsed());
-    let ui = lurch::rui::Ui::open(&install).map_err(|e| eprintln!("no UI: {e}")).ok();
+    let ui = install.as_ref().and_then(|i| lurch::rui::Ui::open(i).map_err(|e| eprintln!("no UI: {e}")).ok());
     let last = *frames.iter().max().unwrap();
     let mut app = App::new();
-    let cfg = Config { scripted: true, script: Some(script.clone()), r5r: Some(install), legend, heirloom, ..Default::default() };
-    app.insert_resource(cfg).insert_resource(Data(Arc::new(d))).insert_resource(Preloaded(std::sync::Mutex::new(ui))).add_plugins((
+    let cfg = Config { scripted: true, script: Some(script.clone()), r5r: install, legend, heirloom, ..Default::default() };
+    app.insert_resource(cfg).insert_resource(Preloaded(std::sync::Mutex::new(ui))).add_plugins((
         DefaultPlugins
             .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
             .set(RenderPlugin { synchronous_pipeline_compilation: true, ..default() })
@@ -42,10 +43,14 @@ fn main() {
         SimPlugin,
         ViewPlugin { target: Target::Image { w: 960, h: 540 } },
         ViewmodelPlugin,
+        (lurch_game::ownarms::OwnArmsPlugin, lurch_game::gun::GunPlugin),
         HudPlugin,
         RuiPlugin,
         ScriptPlugin(script),
     ));
+    if let Some(d) = d {
+        app.insert_resource(Data(Arc::new(d)));
+    }
     // The image's defaults, for the settings menu to show; nothing acts on them here.
     app.init_resource::<ConVars>();
     while app.plugins_state() == PluginsState::Adding {

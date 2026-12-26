@@ -12,10 +12,9 @@ asked to work on the UI takes the first unticked task there.
 
 ## The web page
 
-`game/web/` builds and runs (README.md, "In a browser"). Next: let the player pick their own
-R5Reloaded folder, so the page has the arms, the heirlooms and their textures. The asset readers
-seek in files through `std::fs`, which a page has not: they need a port the browser's file
-handles can answer. The sounds and the game's own UI are the install's machine code and stay out.
+`game/web/` builds and runs (README.md, "In a browser"). The arms, the
+knife and the guns are the project's own (`game/src/ownarms/`), two text files the page fetches from
+beside it. The sounds and the game's own UI are the install's machine code and stay out.
 
 ## 1. Movement still to port
 

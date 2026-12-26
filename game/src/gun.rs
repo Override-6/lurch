@@ -1,5 +1,6 @@
 //! The Flatline and the Peacekeeper: aiming, firing, reloading and recoil, from the weapon
-//! scripts in the install (`platform/scripts/weapons`). Ours, not recovered from the oracle:
+//! scripts in the install (`platform/scripts/weapons`), or without one from the same numbers in
+//! `assets/guns/` (`spec`). Ours, not recovered from the oracle:
 //! the script values are the game's, how they combine is a reconstruction.
 //!
 //! Recoil per shot: the pattern's bullet (`viewkick_patterns.txt`) times `viewkick_*_base`,
@@ -11,8 +12,9 @@
 //! Not modelled: damage and targets, attachments, the hot spring, sounds, the shot's
 //! effects beyond a mark where it lands.
 
+pub mod spec;
+
 use std::collections::HashMap;
-use std::path::Path;
 
 use bevy::prelude::*;
 use lurch::anim::Activity;
@@ -24,6 +26,7 @@ use crate::convert::{pos, INCH};
 use crate::sim::{Map, Pose, Sim};
 use crate::viewmodel::GunRequests;
 use crate::{Config, Frame};
+use spec::{load_spec, own_spec, Spec, Spring};
 
 /// `+zoom` (Source's IN_ZOOM): aim down the sights while held.
 pub const IN_ZOOM: u32 = 0x8_0000;
@@ -43,49 +46,6 @@ impl Plugin for GunPlugin {
             .add_systems(Update, think.in_set(Frame::Run).after(crate::sim::run_cmds))
             .add_systems(Update, (kick_view, ammo_text).in_set(Frame::Pose).after(crate::sim::pose_system));
     }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Spring {
-    k: f32,
-    d: f32,
-}
-
-#[derive(Clone, Default)]
-struct Spec {
-    auto: bool,
-    interval: f32,
-    clip: u32,
-    reload: f32,
-    reload_empty: f32,
-    rechamber: f32,
-    zoom_fov: f32,
-    deploy: f32,
-    zoom_in: f32,
-    zoom_out: f32,
-    ads_speed: f32,
-    move_speed: f32,
-    speed: f32,
-    gravity: f32,
-    pattern: Vec<[f32; 4]>,
-    pellets: Vec<[f32; 2]>,
-    blast_scale: f32,
-    blast_zero: f32,
-    base: [f32; 2],
-    random: [f32; 2],
-    yaw_exclude: f32,
-    hard: [f32; 2],
-    soft: [f32; 2],
-    scale_hip: [f32; 3],
-    scale_ads: [f32; 3],
-    lerp: [f32; 2],
-    spring_hip: [Spring; 2],
-    spring_ads: [Spring; 2],
-    spread_hip: f32,
-    spread_run: f32,
-    spread_air: f32,
-    spread_crouch: f32,
-    spread_ads: f32,
 }
 
 struct Bullet {
@@ -149,113 +109,6 @@ impl Gun {
     }
 }
 
-fn num(s: &HashMap<String, String>, k: &str, d: f32) -> f32 {
-    s.get(k).and_then(|v| v.trim().parse().ok()).unwrap_or(d)
-}
-
-/// A `"name" { "key" "value" ... }` block of a script file, as key-value pairs.
-fn block(text: &str, name: &str) -> Vec<(String, String)> {
-    let want = |l: &str| l.trim().trim_matches('"') == name;
-    let mut lines = text.lines().skip_while(|l| !want(l)).skip(1);
-    let mut out = Vec::new();
-    let mut depth = 0;
-    for l in lines.by_ref() {
-        let l = l.split("//").next().unwrap_or("").trim();
-        if l.starts_with('{') {
-            depth += 1;
-            continue;
-        }
-        if l.starts_with('}') {
-            break;
-        }
-        if depth == 1 {
-            let words: Vec<&str> = l.split('"').map(str::trim).filter(|w| !w.is_empty()).collect();
-            if let [k, v] = words.as_slice() {
-                out.push((k.to_string(), v.to_string()));
-            }
-        }
-    }
-    out
-}
-
-fn bullets(text: &str, name: &str) -> Vec<[f32; 4]> {
-    let mut rows: Vec<(usize, [f32; 4])> = block(text, name)
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let i = k.strip_prefix("bullet_")?.parse().ok()?;
-            let f: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            Some((i, [*f.first()?, *f.get(1)?, f.get(2).copied().unwrap_or(0.0), f.get(3).copied().unwrap_or(0.0)]))
-        })
-        .collect();
-    rows.sort_by_key(|r| r.0);
-    rows.into_iter().map(|r| r.1).collect()
-}
-
-fn springs(text: &str, name: &str) -> ([Spring; 2], [Spring; 2]) {
-    let kv: HashMap<String, String> = block(text, name).into_iter().collect();
-    let s = |p: &str, a: &str| Spring { k: num(&kv, &format!("{p}_{a}_springConstant"), 60.0), d: num(&kv, &format!("{p}_{a}_damping"), 15.0) };
-    ([s("hipfire", "pitch"), s("hipfire", "yaw")], [s("ADS", "pitch"), s("ADS", "yaw")])
-}
-
-fn load_spec(install: &Path, weapon: &str) -> Option<Spec> {
-    let s = lurch::assets::script::weapon(install, weapon).ok()?;
-    if !s.contains_key("fire_mode") || num(&s, "ammo_clip_size", 0.0) < 1.0 || s.get("weapon_class").is_some_and(|c| c.contains("melee")) || weapon.contains("melee") {
-        return None;
-    }
-    let dir = install.join("platform/scripts/weapons");
-    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
-    let pattern = s.get("viewkick_pattern").map(|p| bullets(&read("viewkick_patterns.txt"), p)).unwrap_or_default();
-    let pellets = s.get("blast_pattern").map(|p| bullets(&read("blast_patterns.txt"), p).into_iter().map(|b| [b[0], b[1]]).collect()).unwrap_or_default();
-    let (spring_hip, spring_ads) = springs(&read("springs.txt"), s.get("viewkick_spring").map_or("", String::as_str));
-    let rate = num(&s, "fire_rate", 10.0).max(0.1);
-    let spec = Spec {
-        auto: s.get("fire_mode").is_some_and(|m| m.contains("auto")),
-        interval: 1.0 / rate,
-        clip: num(&s, "ammo_clip_size", 20.0) as u32,
-        reload: num(&s, "reload_time", 2.0),
-        reload_empty: num(&s, "reloadempty_time", 2.5),
-        rechamber: num(&s, "rechamber_time", 0.0),
-        zoom_fov: num(&s, "zoom_fov", 70.0),
-        deploy: num(&s, "deploy_time", 0.5),
-        zoom_in: num(&s, "zoom_time_in", 0.25).max(0.01),
-        zoom_out: num(&s, "zoom_time_out", 0.2).max(0.01),
-        ads_speed: num(&s, "ads_move_speed_scale", 0.5),
-        move_speed: num(&s, "move_speed_modifier", 1.0),
-        speed: num(&s, "projectile_launch_speed", 20000.0),
-        gravity: num(&s, "projectile_gravity_scale", 1.0) * (s.get("bolt_gravity_enabled").is_some_and(|v| v.trim() == "1") as u8 as f32),
-        pattern,
-        pellets,
-        blast_scale: num(&s, "blast_pattern_default_scale", 1.0),
-        blast_zero: num(&s, "blast_pattern_zero_distance", 512.0),
-        base: [num(&s, "viewkick_pitch_base", 0.0), num(&s, "viewkick_yaw_base", 0.0)],
-        random: [num(&s, "viewkick_pitch_random", 0.0), num(&s, "viewkick_yaw_random", 0.0)],
-        yaw_exclude: num(&s, "viewkick_yaw_random_innerexclude", 0.0),
-        hard: [num(&s, "viewkick_pitch_hardScale", 1.0), num(&s, "viewkick_yaw_hardScale", 1.0)],
-        soft: [num(&s, "viewkick_pitch_softScale", 0.0), num(&s, "viewkick_yaw_softScale", 0.0)],
-        scale_hip: [num(&s, "viewkick_scale_firstshot_hipfire", 1.0), num(&s, "viewkick_scale_min_hipfire", 1.0), num(&s, "viewkick_scale_max_hipfire", 1.0)],
-        scale_ads: [num(&s, "viewkick_scale_firstshot_ads", 1.0), num(&s, "viewkick_scale_min_ads", 1.0), num(&s, "viewkick_scale_max_ads", 1.0)],
-        lerp: [num(&s, "viewkick_scale_pitch_valueLerpStart", 0.0), num(&s, "viewkick_scale_pitch_valueLerpEnd", 1.0)],
-        spring_hip,
-        spring_ads,
-        spread_hip: num(&s, "spread_stand_hip", 0.0),
-        spread_run: num(&s, "spread_stand_hip_run", 0.0),
-        spread_air: num(&s, "spread_air_hip", 0.0),
-        spread_crouch: num(&s, "spread_crouch_hip", 0.0),
-        spread_ads: num(&s, "spread_stand_ads", 0.0),
-    };
-    info!(
-        "{weapon}: clip {} rate {:.1}/s reload {}/{} s zoom {} pattern {} bullets, {} pellets",
-        spec.clip,
-        rate,
-        spec.reload,
-        spec.reload_empty,
-        spec.zoom_fov,
-        spec.pattern.len(),
-        spec.pellets.len()
-    );
-    Some(spec)
-}
-
 fn rotate(fwd: [f32; 3], right: [f32; 3], up: [f32; 3], yaw_deg: f32, pitch_deg: f32) -> [f32; 3] {
     let (x, y) = (yaw_deg.to_radians().tan(), pitch_deg.to_radians().tan());
     let d = [fwd[0] + right[0] * x + up[0] * y, fwd[1] + right[1] * x + up[1] * y, fwd[2] + right[2] * x + up[2] * y];
@@ -282,14 +135,13 @@ fn think(
     let now = sim.view_now;
     let dt = (now - gun.last_now).clamp(0.0, 0.1);
     gun.last_now = now;
-    if gun.specs.is_empty()
-        && let Some(install) = cfg.r5r.as_deref()
-    {
+    let read = |w: &str| cfg.r5r.as_deref().map_or_else(|| own_spec(w), |install| load_spec(install, w));
+    if gun.specs.is_empty() {
         for (_, a) in &cfg.binds.0 {
             if let crate::binds::Action::Slot(name) = a
                 && let Some(h) = lurch::assets::HEIRLOOMS.iter().find(|h| h.name == *name)
             {
-                gun.specs.entry(h.weapon).or_insert_with(|| load_spec(install, h.weapon));
+                gun.specs.entry(h.weapon).or_insert_with(|| read(h.weapon));
             }
         }
     }
@@ -304,10 +156,7 @@ fn think(
             r.ads = Some(false);
         }
     }
-    let spec = match (held, cfg.r5r.as_deref()) {
-        (Some(w), Some(install)) => gun.specs.entry(w).or_insert_with(|| load_spec(install, w)).clone(),
-        _ => None,
-    };
+    let spec = held.and_then(|w| gun.specs.entry(w).or_insert_with(|| read(w)).clone());
     let hspeed = sim.pilot.velocity[0].hypot(sim.pilot.velocity[1]);
     let player = &mut sim.pilot.player;
     let Some(spec) = spec else {

@@ -1,6 +1,7 @@
 //! The web page the trainer runs in (`web/`): where its settings are kept, what is printed on
 //! the keys, and Escape, which a browser keeps to itself while it holds the mouse.
-//! Not modelled: the game's own files (arms, heirlooms, textures, sounds), which a page has not.
+//! Not modelled: the game's own files (arms, heirlooms, textures, sounds), which a page has not:
+//! the arms are ours there (`ownarms`).
 
 use bevy::prelude::{App, IntoScheduleConfigs, MessageWriter, Plugin, Last, PreUpdate, Res};
 use js_sys::Reflect;

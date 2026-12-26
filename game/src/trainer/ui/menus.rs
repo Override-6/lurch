@@ -188,7 +188,8 @@ pub(super) fn settings(p: &mut P, t: &Trainer, prefs: &Prefs, cfg: &Config) {
                 title(p, Icon::Run, "Play");
                 row(p, |p| {
                     switch(p, Icon::Run, "Auto sprint", "Forward always sprints.", Flag::Autosprint, cfg.autosprint);
-                    switch(p, Icon::Knife, "Heirloom", "Hold Wraith's kunai. Off: bare fists.", Flag::Knife, prefs.knife);
+                    switch(p, Icon::Knife, "Heirloom", if cfg.r5r.is_some() { "Hold Wraith's kunai. Off: bare fists." } else { "Hold a knife. Off: bare fists." }, Flag::Knife, prefs.knife);
+                    text(p, "In play, 1 takes the Flatline, 2 the Peacekeeper, 3 the heirloom.", 13.0, DIM);
                 });
                 row(p, |p| {
                     icon(p, Icon::Rewind, 18.0, DIM);

@@ -1,0 +1,181 @@
+# How the arms of arms.model move. Made by hand for this project; nothing here comes from a game.
+#
+#   clip NAME loop SECONDS IN OUT       goes round by itself
+#   clip NAME stride UNITS IN OUT       goes round once in that much way made
+#   clip NAME once SECONDS IN OUT       plays once over the rest
+#   clip NAME mantle IN OUT             follows how far the mantle is
+#   right|left|both TIME  OUTWARD UP AHEAD  UPTURN INWARD PALM  FINGERS THUMB
+#
+# TIME goes from 0 to 1. The wrist's place is from the eye, in cm. UPTURN lifts the fingers,
+# INWARD turns them toward the middle, PALM turns the palm from down (0) to inward (90), all in
+# degrees. FINGERS and THUMB go from open (0) to closed (1). A hand with no key keeps doing what
+# the clip below does.
+
+clip idle loop 3.6 0.18 0.18
+right 0     16.5  -18   31    6.3   4.2   29    0.95  0.8
+right 0.5   16.5  -18.6 31.4  5.4   4.5   30    0.95  0.8
+left  0     16.5  -24   28    10    16    50    0.62  0.4
+left  0.55  16.5  -24.6 28.3  8     17    52    0.68  0.45
+
+clip run stride 139 0.14 0.14
+right 0     16    -16.5 34    9     4.8   31    0.95  0.8
+right 0.25  17    -19.5 30    5.4   4.2   30    0.95  0.8
+right 0.5   18    -21.5 25    0.9   3     28    0.95  0.8
+right 0.75  17    -18.5 30    5.4   4.2   30    0.95  0.8
+left  0     17    -26   23    0     10    54    0.8   0.6
+left  0.25  16    -23.5 28    10    14    58    0.8   0.6
+left  0.5   15    -21   33    20    16    62    0.8   0.6
+left  0.75  16    -24   28    10    14    58    0.8   0.6
+
+clip sprint stride 143 0.12 0.14
+right 0     13    -14.8 34    18.9  7.8   36    0.95  0.85
+right 0.22  16.5  -19.35 29    9     5.4   34    0.95  0.85
+right 0.5   21    -25.3 15    -6.3  1.2   30    0.95  0.85
+right 0.78  17.5  -19.7 28    8.1   4.8   33    0.95  0.85
+left  0     20    -31.5 15    -14   4     60    0.9   0.75
+left  0.28  16.5  -23.5 28    18    16    66    0.9   0.75
+left  0.5   12    -16.5 34    42    26    72    0.9   0.75
+left  0.72  15.5  -23   29    20    18    68    0.9   0.75
+
+clip crouch stride 90 0.16 0.16
+right 0     15.5  -16.5 30    8.1   6     27    0.95  0.8
+right 0.5   15.5  -17.6 29    6.3   6     28    0.95  0.8
+left  0     14.5  -22.9 27    12    24    46    0.6   0.4
+left  0.5   14.5  -21.9 28    16    24    46    0.6   0.4
+
+# Leaning back into it: the blade up by the face, the other hand trailing low and open.
+clip slide loop 0.9 0.1 0.16
+right 0     13    -14   30    13.5  7.8   33    0.95  0.85
+right 0.5   13.4  -14.5 30    12.6  7.8   33.5  0.95  0.85
+left  0     24.5  -23   27    -6    -12   18    0.22  0.1
+left  0.5   24.9  -22.4 27    -4    -13   20    0.26  0.1
+
+clip air loop 1.6 0.12 0.12
+right 0     18.5  -16   31    9.9   3     26    0.95  0.8
+right 0.5   18.8  -15.2 31    11.25 2.7   25    0.95  0.8
+left  0     20.5  -20.5 30    16    0     34    0.36  0.2
+left  0.5   20.9  -19.5 30    19    -1    32    0.32  0.2
+
+# Hand over hand up a wall.
+clip climb loop 0.62 0.08 0.1
+right 0     11 3  33  68 6 8   0.4 0.3
+right 0.4   11 -15 29  40 6 12  0.45 0.3
+right 0.7   13 -9 23  52 4 20  0.6 0.4
+left  0.2   13 -9 23  52 4 20  0.6 0.4
+left  0.5   11 3  33  68 6 8   0.4 0.3
+left  0.9   11 -15 29  40 6 12  0.45 0.3
+
+clip zipline loop 1.4 0.12 0.12
+right 0     3.5 18.5 43  62 8 62  0.95 0.8
+right 0.5   3.8 18   43  60 8 63  0.95 0.8
+left  0     18 -19 27  6 6 46  0.5 0.3
+left  0.5   18.6 -18.2 27 9 5 44  0.45 0.3
+
+# The hands lie on the ledge while they can (the game puts them there), then push down and off.
+clip mantle mantle 0.07 0.14
+both 0      11 -4  34   40 6 0   0.1 0.1
+both 0.35   12 -24 30   4 8 0    0.1 0.1
+both 0.7    14 -31 24  -10 10 8  0.2 0.15
+both 1      17 -26 26  -4 8 30   0.6 0.5
+
+clip jump once 0.3 0.06 0.16
+right 0     17.5  -21   29    2.7   3.6   29    0.95  0.8
+right 0.4   17.5  -13   33    13.5  4.2   29    0.95  0.8
+right 1     18.5  -16   31    9.9   3     26    0.95  0.8
+left  0     18.5  -26.5 27    2     12    48    0.6   0.4
+left  0.4   19.5  -16.5 31    28    4     40    0.4   0.2
+left  1     20.5  -20.5 30    16    0     34    0.36  0.2
+
+# A push off the wall with the free hand.
+clip walljump once 0.34 0.05 0.16
+left  0     17.5  -10   32    60    -8    4     0.1   0.1
+left  0.3   19.5  -12   37    66    -14   2     0.05  0.05
+left  0.7   21.5  -17   29    30    -4    24    0.3   0.2
+left  1     20.5  -17   30    16    0     34    0.36  0.2
+
+clip cut1 once 0.42 0.04 0.16
+right 0     18 -9 27   48 -14 40  1 0.9
+right 0.22  12 -7 35   36 22 34  1 0.9
+right 0.42 -3 -11 38   14 64 24  1 0.9
+right 0.65 -5 -17 31    2 70 24  1 0.9
+right 1     12 -18 30   10 20 54  0.95 0.8
+
+clip cut2 once 0.42 0.04 0.16
+right 0    -4 -10 30   20 72 80  1 0.9
+right 0.22  0 -9 36    20 50 96  1 0.9
+right 0.45  17 -9 37   26 -8 104 1 0.9
+right 0.68  23 -14 30  16 -24 96 1 0.9
+right 1     15 -17 30  12 10 62  0.95 0.8
+
+clip draw once 0.5 0.01 0.18
+right 0     19.5  -40   18    -13.5 0     20    0.8   0.7
+right 0.45  14.5  -16   32    15.3  6.6   35    0.95  0.85
+right 1     16.5  -18   31    6.3   4.2   29    0.95  0.8
+left  0     18.5  -43.5 18    -30   0     40    0.5   0.4
+left  0.6   16.5  -22.5 28    16    16    50    0.6   0.4
+left  1     16.5  -24   28    10    16    50    0.62  0.4
+
+clip inspect once 2.4 0.2 0.3
+right 0     12 -13 30   24 24 70  0.95 0.8
+right 0.25  7 -9 29    30 40 20   0.95 0.8
+right 0.5   7 -9 29    34 36 -30  0.95 0.8
+right 0.75  8 -10 29   26 30 80   0.95 0.8
+right 1     13 -15 31   14 16 60  0.95 0.8
+
+# With a gun, in the place of the clips above. The left hand holds the gun where arms.model says.
+clip gunidle loop 3.8 0.16 0.16
+right 0     13 -20.5 21   2 3 88  0.8 0.6
+right 0.5   13 -20.9 21.2 1.4 3 88  0.8 0.6
+
+clip gunrun stride 139 0.14 0.14
+right 0     13.4 -20.2 21  2 4 86  0.8 0.6
+right 0.25  12.6 -21.4 20.4 1 3 88  0.8 0.6
+right 0.5   13.2 -20.2 21  2 2 90  0.8 0.6
+right 0.75  14.0 -21.4 20.4 1 3 88  0.8 0.6
+
+clip gunsprint stride 143 0.14 0.12
+right 0     13.5 -21 23   -8 44 62  0.8 0.6
+right 0.25  11.5 -23.5 22 -13 47 58  0.8 0.6
+right 0.5   9.5 -21 23    -8 50 62  0.8 0.6
+right 0.75  11.5 -23.5 22 -13 47 66  0.8 0.6
+
+clip gunslide loop 0.9 0.1 0.16
+right 0     12 -19.6 21   4 5 68  0.8 0.6
+right 0.5   12.2 -20 21   3 5 69  0.8 0.6
+
+clip gunair loop 1.6 0.12 0.12
+right 0     13 -19.6 21   5 3 85  0.8 0.6
+right 0.5   13 -19 21     6 3 84  0.8 0.6
+
+# The sights before the eye.
+clip gunaim loop 3.2 0.1 0.1
+right 0     2.7 -12.3 17   0 0 90  0.8 0.6
+right 0.5   2.7 -12.32 17  0 0 90  0.8 0.6
+
+clip gundraw once 0.45 0.01 0.2
+right 0     16 -42 14  -38 10 80  0.8 0.6
+right 0.6   13 -22 21    6 4 86   0.8 0.6
+right 1     13 -20.5 21  2 3 88   0.8 0.6
+
+# As long as the gun's own reload: the left hand takes the old magazine down and brings a new one.
+clip gunreload once 1 0.14 0.2
+right 0     13 -20 22    6 6 80   0.8 0.6
+right 0.15  12 -18 23   16 14 62  0.8 0.6
+right 0.55  12 -18.6 23 14 12 60  0.8 0.6
+right 0.7   12 -17 23   18 12 66  0.8 0.6
+right 0.88  12.6 -19 22  6 6 84   0.8 0.6
+right 1     13 -20.5 21  2 3 88   0.8 0.6
+left  0     2 -21 38    20 30 120  0.5 0.4
+left  0.18  -4 -22 33   40 30 110  0.7 0.6
+left  0.38  8 -44 22   -30 10 80   0.9 0.8
+left  0.55  6 -34 26    10 20 100  0.8 0.7
+left  0.7   -4 -20 34   44 30 112  0.8 0.7
+left  0.86  2 -20 40    20 30 122  0.5 0.4
+left  1     0 -21 46    10 30 124  0.5 0.4
+
+# The next shell, between two shots.
+clip gunpump once 0.62 0.08 0.18
+right 0     13 -20 21    3 4 84   0.8 0.6
+right 0.35  13 -18.4 20  14 8 66  0.8 0.6
+right 0.65  13 -19 21    10 7 70  0.8 0.6
+right 1     13 -20.5 21  2 3 88   0.8 0.6

@@ -6,9 +6,14 @@ pub(super) fn text(p: &mut P, s: impl Into<String>, size: f32, color: Color) {
     p.spawn((Text::new(s.into()), TextFont::from_font_size(size), TextColor(color)));
 }
 
+/// A button's words, on one line.
+fn label(p: &mut P, s: impl Into<String>) {
+    p.spawn((Text::new(s.into()), TextFont::from_font_size(15.0), TextColor(TEXT), TextLayout::no_wrap()));
+}
+
 pub(super) fn button(p: &mut P, s: impl Into<String>, act: Act, on: bool) {
     p.spawn((Button, Click(act, on), Node { padding: UiRect::axes(px(12), px(6)), border_radius: BorderRadius::all(px(5)), justify_content: JustifyContent::Center, ..default() }, BackgroundColor(if on { ON } else { IDLE })))
-        .with_children(|p| text(p, s, 15.0, TEXT));
+        .with_children(|p| label(p, s));
 }
 
 pub(super) fn icon(p: &mut P, i: Icon, size: f32, color: Color) {
@@ -21,7 +26,7 @@ pub(super) fn tool(p: &mut P, i: Icon, s: impl Into<String>, act: Act, on: bool)
     p.spawn((Button, Click(act, on), Node { padding: UiRect::axes(px(12), px(6)), column_gap: px(8), min_height: px(34), border_radius: BorderRadius::all(px(6)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }, BackgroundColor(if on { ON } else { IDLE }))).with_children(|p| {
         icon(p, i, 18.0, TEXT);
         if !s.is_empty() {
-            text(p, s, 15.0, TEXT);
+            label(p, s);
         }
     });
 }

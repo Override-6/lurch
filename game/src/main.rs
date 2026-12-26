@@ -31,12 +31,15 @@ fn play(app: &mut App, cfg: &lurch_game::Config, saved: prefs::Prefs) {
     let plugins = DefaultPlugins
         .build()
         .set(WindowPlugin { primary_window: Some(window), ..default() })
+        // The page has the files alone, without Bevy's notes on them.
+        .set(AssetPlugin { meta_check: bevy::asset::AssetMetaCheck::Never, ..default() })
         .set(RenderPlugin { synchronous_pipeline_compilation: sync, ..default() });
     #[cfg(not(target_arch = "wasm32"))]
     let plugins = if cfg.pipelined { plugins } else { plugins.disable::<PipelinedRenderingPlugin>() };
     app.insert_resource(WinitSettings::continuous())
         .add_plugins(plugins)
         .add_plugins((CmdPlugin, SimPlugin, ViewPlugin::default(), DataPlugin, ViewmodelPlugin, HudPlugin, LimiterPlugin, DevPlugin))
+        .add_plugins(lurch_game::ownarms::OwnArmsPlugin)
         .add_plugins(lurch_game::gun::GunPlugin)
         .add_plugins(lurch_game::thirdperson::ThirdPersonPlugin);
     #[cfg(not(target_arch = "wasm32"))]

@@ -1,0 +1,31 @@
+# The Peacekeeper's numbers as build 5dba2a2f-02ae8471 plays them, for whoever has no install to read
+# them from. What each line means: `game/src/gun/spec.rs`.
+trigger auto
+shots_per_second 4
+rounds 5
+reload 2.5 3.5
+rechamber 1.1
+draw 0.45
+aim 0.22 0.2 60
+walk 1 0.9
+bullet 16000 1
+spread 2.8 2.8 2.8 2.8 2.8
+kick -5.5 0
+kick_random -0.7 0.25 0
+kick_aim 0.6 0.4
+kick_view 0.4 0.6
+kick_hip 1 1 1
+kick_ads 1 1 1
+kick_grows 0 1
+spring_hip 45 12 45 15
+spring_ads 45 15 45 15
+blast 1.65 512
+pellet 0 0
+pellet 7.35 9.5
+pellet -7.35 9.5
+pellet 0 -9.5
+pellet 0 7.5
+pellet -5.35 2.75
+pellet 5.35 2.75
+pellet -4.35 -4.3
+pellet 4.35 -4.3
